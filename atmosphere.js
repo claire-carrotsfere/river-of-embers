@@ -3076,6 +3076,29 @@ in vec2 vUv; out vec4 o; uniform sampler2D uTex; uniform float uK; void main(){ 
     };
   }
 
+  /** The same light with its hue turned (in turns), its saturation and its brightness scaled. */
+  function shade(c, turn, sat, gain) {
+    const v = Math.max(c[0], c[1], c[2]),
+      d = v - Math.min(c[0], c[1], c[2]);
+    if (!d) return c.map((x) => x * gain);
+    const h = v === c[0] ? (c[1] - c[2]) / d : v === c[1] ? 2 + (c[2] - c[0]) / d : 4 + (c[0] - c[1]) / d,
+      q = Math.min(1, (d / v) * sat);
+    return [5, 3, 1].map((n) => {
+      const k = (((n + h + turn * 6) % 6) + 6) % 6;
+      return v * gain * (1 - q * clamp01(Math.min(k, 4 - k)));
+    });
+  }
+  /** A near relative of a tint, so that one chosen colour never looks stamped out. Pale colours may wander further. */
+  function kin(tint, R, much) {
+    const w = tint.warm,
+      peak = Math.max(w[0], w[1], w[2]),
+      sat = peak ? (peak - Math.min(w[0], w[1], w[2])) / peak : 0,
+      turn = R.range(-1, 1) * lerp(0.08, 0.04, sat) * much,
+      deep = 1 + R.range(-0.3, 0.25) * much,
+      gain = 1 + R.range(-0.24, 0.2) * much;
+    return { hot: shade(tint.hot, turn, deep, 1), warm: shade(w, turn, deep, gain), ember: shade(tint.ember, turn * 0.5, 1, gain) };
+  }
+
   /* ---- the river as a stage ---- */
 
   /**
@@ -3343,9 +3366,11 @@ in vec2 vUv; out vec4 o; uniform sampler2D uTex; uniform float uK; void main(){ 
         gl.bufferSubData(gl.ARRAY_BUFFER, slot * MAX_STARS * FLOATS * 4, this.scratch, 0, n * FLOATS);
       }
       const r = Rng(hashSeed(spec.seed, 'body')),
-        tint = tintOf(spec.tint),
-        two = spec.second === undefined ? null : tintOf(spec.second).warm,
-        turn = v.heart ? -0.56 : v.ring ? -0.76 : v.form === BLOOMS ? -0.72 : spec.turn || 0.42;
+        hue = Rng(hashSeed(spec.seed, 'hue')),
+        vary = v.form === FALLS ? 0 : spec.vary === undefined ? 1 : spec.vary, // the two halves of the falls have to match
+        tint = kin(tintOf(spec.tint), hue, vary),
+        two = spec.second !== undefined ? kin(tintOf(spec.second), hue, vary).warm : vary ? kin(tint, hue, vary * 0.7).warm : null,
+        turn = spec.second === undefined ? 0.42 : v.heart ? -0.56 : v.ring ? -0.76 : v.form === BLOOMS ? -0.72 : spec.turn || 0.42;
       this.live.push({
         slot,
         v,
@@ -4926,6 +4951,7 @@ in vec2 vUv; out vec4 o; uniform sampler2D uTex; uniform float uK; void main(){ 
     speed: 1, // 0–3
     wind: 0.15, // −1 (from the right) … 1 (from the left)
     palette: 'champagne', // 'champagne' | 'honey' | 'rose' | 'silver' | { main, accents: [] }
+    variation: 1, // 0–1   how far each firework strays from its colour in hue, saturation and brightness; 0 is exact
     effects: { snow: true, stars: true, stardust: true, fireworks: true },
     window: { enabled: 'auto', columns: 0, rows: 2, frame: 0.042, bar: 0.016, transom: 0.3, sill: 0.055 },
     regions: { targets: [], allow: [], exclude: [], feather: 0.02 },
@@ -5026,6 +5052,7 @@ in vec2 vUv; out vec4 o; uniform sampler2D uTex; uniform float uK; void main(){ 
     if (p.speed !== undefined) o.speed = num(p.speed, cur.speed, 0, 3);
     if (p.wind !== undefined) o.wind = num(p.wind, cur.wind, -1, 1);
     if (PALETTES[p.palette] || (isObj(p.palette) && p.palette.main)) o.palette = p.palette;
+    if (p.variation !== undefined) o.variation = num(p.variation, cur.variation, 0, 1);
     if (Array.isArray(p.effects)) for (const k in o.effects) o.effects[k] = p.effects.indexOf(k) >= 0;
     else if (isObj(p.effects)) for (const k in o.effects) if (p.effects[k] !== undefined) o.effects[k] = !!p.effects[k];
     if (typeof p.window === 'boolean') o.window.enabled = p.window;
@@ -5327,7 +5354,10 @@ in vec2 vUv; out vec4 o; uniform sampler2D uTex; uniform float uK; void main(){ 
       this.appear = Math.min(1, this.appear + dt / 0.9);
       if (this.gfx.scene) this.reveal = Math.min(1, this.reveal + dt / 2.2);
       this.runRounds();
-      this.show.step(this.world, this.opt.maxParticles * this.lod, this.windNow * gustAt(this.world), (s) => this.settle(s));
+      this.show.step(this.world, this.opt.maxParticles * this.lod, this.windNow * gustAt(this.world), (s) => {
+        s.vary = this.opt.variation;
+        return this.settle(s);
+      });
       for (const s of this.show.live)
         if (!s.told && this.world >= s.born + s.rise) {
           s.told = true;

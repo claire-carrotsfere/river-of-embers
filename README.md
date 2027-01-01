@@ -3,16 +3,16 @@
 A quiet winter night for the web: a full scene, or just its light on a transparent layer.
 一个可离线使用的冬夜组件：可以是完整夜景，也可以只是叠加在任意内容上的透明特效。
 
-**[Watch it live 在线观看](https://claire-carrotsfere.github.io/river-of-embers/)**: press `E` for the full show, or click the sky. 按 `E` 放终曲，或点击天空。
+**[Watch it live 在线观看](https://claire-carrotsfere.github.io/river-of-embers/)**: pick a colour, then click the sky or drag across it. `E` plays the full show. 选一个颜色，点击夜空，或按住拖动连续放；按 `E` 放终曲。
 
 ![Golden fireworks over a snowy river town](screenshot.jpg)
 
 | File | |
 | --- | --- |
 | `atmosphere.js` | The engine. One plain script, no dependencies. 引擎，单文件。 |
-| `preview.html` | The tuning console. Keep it next to `atmosphere.js` and double-click it. 调试台，与引擎放在同一文件夹，双击打开。 |
-| `index.html` | The same console with the engine inside. 内嵌引擎的单文件版调试台。 |
-| `example-config.json` | Import it in the console, or pass it to the engine. 示例配置，可导入调试台，也可直接传给引擎。 |
+| `preview.html` | The demo page. Keep it next to `atmosphere.js` and double-click it. 演示页，与引擎放在同一文件夹，双击打开。 |
+| `index.html` | The same page with the engine inside. 内嵌引擎的单文件版演示页。 |
+| `example-config.json` | Sample options, ready to pass to the engine. 示例配置，可直接传给引擎。 |
 
 ## Use 使用
 
@@ -73,6 +73,7 @@ All times are milliseconds. After `destroy()` every method is a safe no-op. 所�
 | `speed` | `1` | 0–3 |
 | `wind` | `0.15` | −1 (leftwards) to 1 (rightwards). 负值向左，正值向右。 |
 | `palette` | `'champagne'` | `'champagne'`, `'honey'`, `'rose'`, `'silver'`, or `{ main, accents: [] }` with tint names or `#rrggbb`. |
+| `variation` | `1` | 0–1. How far each firework strays from its colour in hue, saturation and brightness. 0 keeps the colour exact. 每朵烟花在色相、饱和度与亮度上的小幅随机变化；0 为严格同色。 |
 | `effects` | all `true` | `{ snow, stars, stardust, fireworks }`, or a list such as `['snow']`. 可只启用单个效果。 |
 | `window` | see right | `{ enabled: 'auto', columns: 0, rows: 2, frame: 0.042, bar: 0.016, transom: 0.3, sill: 0.055 }`. `enabled` may be `true` or `false` for any preset; `columns: 0` follows the aspect ratio; sizes are shares of the short side; `transom` is the height share of the top row. 窗格设置。 |
 | `regions` | empty | See below. 见下。 |
@@ -122,8 +123,8 @@ About 37 seconds: a call and its answer, three movements, a dark breath, a gathe
 
 ## Regions 区域
 
-Coordinates run 0–1 across the stage, origin top left. `r` and `feather` are shares of its short side. The console exports exactly this shape inside a full config, ready for `createAtmosphere(host, config)`.
-坐标为相对舞台的 0–1 值，原点在左上；`r` 与 `feather` 相对短边。调试台导出的配置可直接传给引擎。
+Coordinates run 0–1 across the stage, origin top left. `r` and `feather` are shares of its short side. Pass them as `regions` to `createAtmosphere` or `setOptions`.
+坐标为相对舞台的 0–1 值，原点在左上；`r` 与 `feather` 相对短边。作为 `regions` 传给 `createAtmosphere` 或 `setOptions`。
 
 ```json
 {
@@ -144,18 +145,18 @@ Coordinates run 0–1 across the stage, origin top left. `r` and `feather` are s
 
 Changing `regions` replaces each list you pass and keeps the others. 传入的列表会整体替换，未传的保持不变。
 
-## Console keys 快捷键
+## Demo page 演示页
 
 | | |
 | --- | --- |
+| Click 点击 | One firework where you press 在按下处放一朵 |
+| Drag 拖动 | A trail of them 沿途连续放 |
 | `Space` | Pause or play 暂停或播放 |
 | `1` to `5` | Scenes 切换场景 |
 | `Q` `W` `E` | One, two, full show 一朵、两朵、终曲 |
 | `R` | Play from the start 从头播放 |
 | `H` | Hide or show the controls 收起或展开界面 |
 | `F` | Full screen 全屏 |
-| `Ctrl+Z`, `Ctrl+Shift+Z` | Undo, redo (region editor) 撤销、重做 |
-| `Enter`, `Esc`, `Delete` | Close a polygon, cancel, remove (region editor) 闭合、取消、删除 |
 
 ## Notes 说明
 
