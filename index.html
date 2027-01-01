@@ -789,6 +789,34 @@
     return { n, left, right, ground, shore };
   }
 
+  const REACH = [34, 2800, 256]; // the stretch of river the current is worked out for: nearest z, farthest z, samples
+  /**
+   * The current, for the water shader: one column per step of log z.
+   * Row 0: left bank, right bank, and how each of them slants (dx/dz). Row 1: speed in m/s, seconds of drift down to the viewer.
+   */
+  function courseOf(seed) {
+    const W = World(seed),
+      [z0, z1, n] = REACH,
+      out = new Float32Array(n * 8);
+    let drift = 0,
+      before = null;
+    for (let i = 0; i < n; i++) {
+      const z = z0 * Math.pow(z1 / z0, i / (n - 1)),
+        e = z * 0.02,
+        l = W.left(z),
+        r = W.right(z),
+        dl = (W.left(z + e) - W.left(z - e)) / (2 * e),
+        dr = (W.right(z + e) - W.right(z - e)) / (2 * e),
+        speed = 7.8 * clamp(Math.sqrt(150 / (r - l)), 0.8, 1.6), // narrow water runs faster
+        slow = Math.hypot(1, (dl + dr) / 2) / speed;
+      if (before) drift += ((slow + before[1]) / 2) * (z - before[0]);
+      before = [z, slow];
+      out.set([l, r, dl, dr], i * 4);
+      out.set([speed, drift, 0, 0], (n + i) * 4);
+    }
+    return out;
+  }
+
   /* ---- canvases ---- */
 
   /** Aligned canvases sharing one stage-unit transform: ambient colour, warm light, and (optionally) data. */
@@ -2490,18 +2518,35 @@ void main(){
     GLSL_MASK +
     `
 in vec2 vP; in vec3 vTone,vSlope,vFlash; out vec4 o;
-uniform sampler2D uNoise,uMirror,uStreak,uFx,uBloom,uFx2,uBloom2; uniform vec4 uMirrorRect,uView; uniform vec2 uStage; uniform float uT,uCity,uFxOn,uFx2On,uFlow,uReveal;
+uniform sampler2D uNoise,uMirror,uStreak,uFx,uBloom,uFx2,uBloom2; uniform highp sampler2D uCourse; uniform vec4 uMirrorRect,uView; uniform vec2 uStage; uniform float uT,uCity,uFxOn,uFx2On,uFlow,uReveal;
 vec2 toUv(vec2 p){ return (p-uMirrorRect.xy)/(uMirrorRect.zw-uMirrorRect.xy); }
 vec3 rich(vec3 c){ return max(mix(vec3(dot(c,vec3(.33))),c,1.45),0.); } /* two exposures in a row wash colour out; give it back */
+/* ripples ride the current: two copies drift with it and take turns, each jumping back while it cannot be seen */
+vec2 w,wx,wy,vel,ja,jb; float fa,fb,wa,wb;
+vec4 ripple(vec2 k,float pace){
+  vec4 a=textureGrad(uNoise,(w-vel*pace*(fa-.5))*k+ja,wx*k,wy*k), b=textureGrad(uNoise,(w-vel*pace*(fb-.5))*k+jb,wx*k,wy*k);
+  return .5+((a-.5)*wa+(b-.5)*wb)/sqrt(wa*wa+wb*wb); /* as lively halfway between the two as on either */
+}
 void main(){
-  float y=max(vP.y,.004), z=${(1.15 * 34).toFixed(2)}/y; vec2 w=vec2(vP.x*z/1.15,z); /* metres on the water */
+  float y=max(vP.y,.004), z=${(1.15 * 34).toFixed(2)}/y; w=vec2(vP.x*z/1.15,z); /* metres on the water */
   float t=uFlow;
+  /* where this is between the banks, and which way the water runs here */
+  float u=clamp(log(z/${REACH[0]}.)*${((REACH[2] - 1) / Math.log(REACH[1] / REACH[0])).toFixed(5)},0.,${REACH[2] - 1}.); int i=int(min(u,${REACH[2] - 2}.)); u-=float(i);
+  vec4 bank=mix(texelFetch(uCourse,ivec2(i,0),0),texelFetch(uCourse,ivec2(i+1,0),0),u), run=mix(texelFetch(uCourse,ivec2(i,1),0),texelFetch(uCourse,ivec2(i+1,1),0),u);
+  float side=clamp((w.x-bank.x)/(bank.y-bank.x),0.,1.);
+  const float T=5.; /* seconds a copy drifts for; an hour holds a whole number of them */
+  vel=-normalize(vec2(mix(bank.z,bank.w,side),1.))*run.x*mix(.55,1.,smoothstep(0.,.16,side*(1.-side)))*T; /* slower along the banks */
+  wx=dFdx(w); wy=dFdy(w);
+  float beat=t/T+texture(uNoise,w*vec2(.0021,.0017)).r; fa=fract(beat); fb=fract(beat+.5); wa=1.-abs(2.*fa-1.); wb=1.-wa;
+  ja=mod(floor(beat),3600./T)*vec2(.37,.61); jb=mod(floor(beat+.5),3600./T)*vec2(.37,.61)+vec2(.5,.27);
   /* long, low ripples, much wider than they are deep; mip levels flatten them with distance */
-  vec4 n1=texture(uNoise,w*vec2(.0060,.019)+vec2(t*22./3600.,-t*31./3600.));
-  vec4 n2=texture(uNoise,w*vec2(.0115,.083)+vec2(-t*37./3600.,t*74./3600.));
+  vec4 n1=ripple(vec2(.0060,.019),.8), n2=ripple(vec2(.0115,.083),1.05);
   /* shorter, choppier water on top: it breaks the long ripples into glints */
-  vec4 n3=texture(uNoise,w*vec2(.034,.067)+vec2(t*53./3600.,-t*41./3600.)); float chop=smoothstep(.34,.66,n3.r*.62+n3.g*.38);
+  vec4 n3=ripple(vec2(.034,.067),1.3); float chop=smoothstep(.34,.66,n3.r*.62+n3.g*.38);
   vec2 r=vec2((n1.r-.5)*1.5+(n2.b-.5)*.35,(n1.g-.5)*1.15+(n2.g-.5)*.85);
+  /* threads of smoother water drawn out along the current, in patches; they follow the bend */
+  vec2 lane=vec2(side*150.+r.x*1.2,run.y+t);
+  float thread=smoothstep(.50,.92,texture(uNoise,lane*vec2(1./96.,18./3600.)).b)*smoothstep(.36,.64,texture(uNoise,lane*vec2(1./420.,12./3600.)+.31).r);
   float near=clamp(y*3.2,.0,1.25);
   vec2 off=vec2(r.x*.0115,r.y*.085)*near;
   vec2 p=vP+off;
@@ -2511,16 +2556,17 @@ void main(){
   /* window light drawn out into broken columns */
   vec3 s=texture(uStreak,toUv(vP+off*vec2(1.2,.5))).rgb;
   float facet=smoothstep(.36,.68,n2.r*.72+n1.b*.28); /* the face of a ripple that leans our way */
-  c+=s*(.13+1.45*facet*facet*(.62+.56*chop))*uCity;
+  c+=s*(.13+1.45*facet*facet*(.62+.56*chop)+.5*thread)*uCity;
   /* a cool sheen where the ripples tilt towards the sky */
   c+=vec3(.100,.108,.180)*smoothstep(.46,.84,n2.g*.62+n1.r*.38)*mix(.55,.40,smoothstep(.0,.35,y))*(.45+.95*chop);
+  c+=vec3(.066,.072,.112)*thread;
   if(uFxOn>.5){
     float k=mask();
     vec2 f=vec2((p.x+off.x*2.)*uView.z+uView.x,uView.y-p.y*uView.z*1.06); /* the sky above, mirrored at the horizon */
     vec2 fu=vec2(.5+.5*f.x/uStage.x,1.-f.y/uStage.y);
     vec3 g=vec3(0.);
     if(fu.y<1.){ g=textureLod(uBloom,fu,0.).rgb*1.5; vec3 q=vec3(0.); for(int i=-2;i<=2;i++) q+=textureLod(uFx,fu+vec2(r.x*.010,float(i)*.007*(.4+near)),0.).rgb; g+=q*.16; }
-    float spark=smoothstep(.50,.78,n2.r*.6+n2.b*.15+n1.g*.25)*(.30+1.05*chop); /* brief broken glints */
+    float spark=smoothstep(.50,.78,n2.r*.6+n2.b*.15+n1.g*.25)*(.30+1.05*chop)+.22*thread; /* brief broken glints */
     g=1.-exp(-g*(.16+1.25*spark)); g*=mix(vec3(1.),vec3(1.,.90,.78),.6);
     vec3 fl=vFlash*(.02+.30*spark)*mix(.35,1.,near);
     c+=min(rich(1.-exp(-(g*.62+fl)*1.05)),1.)*k*max(1.-c,0.);
@@ -3102,7 +3148,8 @@ in vec2 vUv; out vec4 o; uniform sampler2D uTex; uniform float uK; void main(){ 
         gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, o.canvas);
         gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-      } else if (o.half) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
+      } else if (o.float) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, w, h, 0, gl.RGBA, gl.FLOAT, o.data);
+      else if (o.half) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
       else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, o.data || null);
       if (o.mips) gl.generateMipmap(gl.TEXTURE_2D);
       return t;
@@ -4428,12 +4475,14 @@ in vec2 vUv; out vec4 o; uniform sampler2D uTex; uniform float uK; void main(){ 
       const g = this.gpu;
       if (this.noise) {
         g.free(this.noise);
+        g.free(this.course);
         [this.snow, this.dust, this.stars].forEach((s) => {
           g.free(s.vao);
           g.free(s.buf);
         });
       }
       this.noise = g.texture(256, 256, { data: noisePixels(seed), repeat: true, mips: true });
+      this.course = g.texture(REACH[2], 2, { data: courseOf(seed), float: true, nearest: true });
       const block = (name, n, fill) => {
         const a = new Float32Array(n * 8),
           R = Rng(hashSeed(seed, name));
@@ -4842,6 +4891,7 @@ in vec2 vUv; out vec4 o; uniform sampler2D uTex; uniform float uK; void main(){ 
               uView: view,
               uMirror: sc.mirror,
               uStreak: sc.streak,
+              uCourse: this.course,
               uFx: air ? air.t.tex : g.none,
               uBloom: air ? air.chain[1].tex : g.none,
               uFx2: image ? image.t.tex : g.none,
