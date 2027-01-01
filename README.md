@@ -11,7 +11,8 @@ A quiet winter night for the web: a full scene, or just its light on a transpare
 | --- | --- |
 | `atmosphere.js` | The engine. One plain script, no dependencies. 引擎，单文件。 |
 | `preview.html` | The demo page. Keep it next to `atmosphere.js` and double-click it. 演示页，与引擎放在同一文件夹，双击打开。 |
-| `index.html` | The same page with the engine inside. 内嵌引擎的单文件版演示页。 |
+| `index.html` | The same page with the engine inside. 内嵌引擎的演示页。 |
+| `music.mp3` | The music of the demo page, composed and synthesised in code for it. The engine does not use it; without the file the page is silent. 演示页的背景音乐，用代码谱写并合成；引擎不依赖它，缺少时页面无声。 |
 | `example-config.json` | Sample options, ready to pass to the engine. 示例配置，可直接传给引擎。 |
 
 ## Use 使用
@@ -157,6 +158,7 @@ Changing `regions` replaces each list you pass and keeps the others. 传入的�
 | `R` | Play from the start 从头播放 |
 | `H` | Hide or show the controls 收起或展开界面 |
 | `F` | Full screen 全屏 |
+| `M` | Music on or off; it starts with your first press 开关音乐，第一次点击时开始播放 |
 
 ## Notes 说明
 

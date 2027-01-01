@@ -452,6 +452,17 @@
           white-space: normal;
         }
       }
+      @media (max-width: 380px) {
+        #launch {
+          gap: 12px;
+        }
+        #tools {
+          gap: 0;
+        }
+        .tool {
+          width: 31px;
+        }
+      }
       @media (prefers-reduced-motion: reduce) {
         *,
         *::before,
@@ -497,6 +508,13 @@
             <path class="i-pause" d="M7 4.500v11M13 4.500v11" />
             <path class="i-play" d="M6.500 4.200l9 5.800-9 5.800z" /></svg
         ></button>
+        <button class="tool" id="b-music"
+          ><svg viewBox="0 0 20 20">
+            <path d="M7.600 14.300V5.300l8-1.800v9.300" />
+            <circle cx="5.700" cy="14.300" r="1.900" />
+            <circle cx="13.700" cy="12.800" r="1.900" />
+            <path class="i-mute" d="M3.500 3.500l13 13" /></svg
+        ></button>
         <button class="tool" id="b-full"
           ><svg viewBox="0 0 20 20"><path d="M3.500 7.500v-4h4M12.500 3.500h4v4M16.500 12.500v4h-4M7.500 16.500h-4v-4" /></svg
         ></button>
@@ -507,6 +525,7 @@
       </div>
     </footer>
     <button id="handle"></button>
+    <audio id="music" src="./music.mp3" loop preload="none"></audio>
 
     <script>
 /*!
@@ -6587,6 +6606,8 @@ in vec2 vUv; out vec4 o; uniform sampler2D uTex; uniform float uK; void main(){ 
             grand: '终曲',
             play: '播放',
             pause: '暂停',
+            music: '播放音乐',
+            mute: '关闭音乐',
             full: '全屏',
             hide: '收起界面',
             showui: '展开界面',
@@ -6626,6 +6647,8 @@ in vec2 vUv; out vec4 o; uniform sampler2D uTex; uniform float uK; void main(){ 
             grand: 'Full show',
             play: 'Play',
             pause: 'Pause',
+            music: 'Play music',
+            mute: 'Turn music off',
             full: 'Full screen',
             hide: 'Hide controls',
             showui: 'Show controls',
@@ -6784,6 +6807,60 @@ in vec2 vUv; out vec4 o; uniform sampler2D uTex; uniform float uK; void main(){ 
             ? document.exitFullscreen()
             : (document.documentElement.requestFullscreen || (() => {})).call(document.documentElement);
 
+        /* ------------------------------------------------------------------ music: starts with the first press, browsers allow no sooner */
+        const tune = $('#music'),
+          LOUD = 0.7;
+        let singing = false,
+          ramp = 0;
+        const remember = (v) => {
+          try {
+            if (v === undefined) return localStorage.getItem('embers-music');
+            localStorage.setItem('embers-music', v);
+          } catch (e) {} // storage may be closed to us; the music plays all the same
+        };
+        function fade(to) {
+          clearInterval(ramp);
+          ramp = setInterval(() => {
+            const v = tune.volume + (to ? 0.03 : -0.07);
+            tune.volume = Math.min(LOUD, Math.max(0, v));
+            if (to ? v < LOUD : v > 0) return;
+            clearInterval(ramp);
+            if (!to) tune.pause();
+          }, 40);
+        }
+        function sing(on) {
+          singing = on;
+          paint();
+          if (!on) return fade(0);
+          if (tune.paused) tune.volume = 0;
+          fade(1);
+          Promise.resolve(tune.play()).catch((e) => {
+            if (e.name !== 'NotAllowedError') return; // interrupted by a pause, or reported as an error below
+            singing = false;
+            paint();
+          });
+        }
+        const choir = () => {
+          sing(!singing);
+          remember(singing ? 'on' : 'off');
+        };
+        tune.addEventListener('error', () => {
+          singing = false;
+          $('#b-music').style.display = 'none'; // music.mp3 is not there: no button that does nothing
+        });
+        const overture = (e) => {
+          if (singing || remember() === 'off') return hush();
+          if (e.type === 'keydown' ? e.key.length > 1 || e.key.toLowerCase() === 'm' : e.target.closest && e.target.closest('#b-music')) return;
+          sing(true);
+        };
+        const hush = () => ['pointerup', 'keydown'].forEach((k) => removeEventListener(k, overture, true));
+        ['pointerup', 'keydown'].forEach((k) => addEventListener(k, overture, true));
+        document.addEventListener('visibilitychange', () => {
+          if (!singing) return;
+          if (document.hidden) tune.pause();
+          else sing(true);
+        });
+
         /* ------------------------------------------------------------------ colour: the one thing to choose */
         /* the engine varies hue, saturation and brightness around it, a little differently for every firework */
         const GRAD = {
@@ -6866,6 +6943,8 @@ in vec2 vUv; out vec4 o; uniform sampler2D uTex; uniform float uK; void main(){ 
           name($('#b-play'), t(playing ? 'pause' : 'play'));
           $('.i-pause').style.display = playing ? '' : 'none';
           $('.i-play').style.display = playing ? 'none' : '';
+          name($('#b-music'), t(singing ? 'mute' : 'music'));
+          $('.i-mute').style.display = singing ? 'none' : '';
           name($('#b-full'), t('full'));
           name($('#b-hide'), t('hide'));
           name($('#handle'), t('showui'));
@@ -6881,6 +6960,7 @@ in vec2 vUv; out vec4 o; uniform sampler2D uTex; uniform float uK; void main(){ 
           b.onclick = () => launch(b.dataset.fire);
         });
         $('#b-play').onclick = () => toggle();
+        $('#b-music').onclick = choir;
         $('#b-full').onclick = full;
         $('#b-hide').onclick = () => bare(true);
         $('#handle').onclick = () => bare(false);
@@ -6955,6 +7035,7 @@ in vec2 vUv; out vec4 o; uniform sampler2D uTex; uniform float uK; void main(){ 
           if (f) return launch(f);
           if (k === 'h') bare(!body.classList.contains('bare'));
           else if (k === 'f') full();
+          else if (k === 'm') choir();
           else if (k === 'r') replay();
         });
 
