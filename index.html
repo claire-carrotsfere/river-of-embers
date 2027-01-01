@@ -6675,7 +6675,15 @@ in vec2 vUv; out vec4 o; uniform sampler2D uTex; uniform float uK; void main(){ 
             }
           }
         };
-        let lang = /^zh/i.test(navigator.language || '') ? 'zh' : 'en';
+        /* the address first (?lang=en), then the last choice, then the browser */
+        const keep = (k, v) => {
+          try {
+            if (v === undefined) return localStorage.getItem(k);
+            localStorage.setItem(k, v);
+          } catch (e) {} // storage may be closed to us; the page works all the same
+        };
+        let lang = [new URLSearchParams(location.search).get('lang'), keep('embers-lang')].find((v) => v === 'zh' || v === 'en');
+        if (!lang) lang = /^zh/i.test(navigator.language || '') ? 'zh' : 'en';
         const t = (k) => T[lang][k];
 
         if (typeof window.createAtmosphere !== 'function') {
@@ -6812,12 +6820,7 @@ in vec2 vUv; out vec4 o; uniform sampler2D uTex; uniform float uK; void main(){ 
           LOUD = 0.7;
         let singing = false,
           ramp = 0;
-        const remember = (v) => {
-          try {
-            if (v === undefined) return localStorage.getItem('embers-music');
-            localStorage.setItem('embers-music', v);
-          } catch (e) {} // storage may be closed to us; the music plays all the same
-        };
+        const remember = (v) => keep('embers-music', v);
         function fade(to) {
           clearInterval(ramp);
           ramp = setInterval(() => {
@@ -6966,6 +6969,10 @@ in vec2 vUv; out vec4 o; uniform sampler2D uTex; uniform float uK; void main(){ 
         $('#handle').onclick = () => bare(false);
         $('#b-lang').onclick = () => {
           lang = lang === 'zh' ? 'en' : 'zh';
+          keep('embers-lang', lang);
+          try {
+            if (/[?&]lang=/.test(location.search)) history.replaceState(null, '', location.pathname); // the choice now outranks the link
+          } catch (e) {}
           paint();
         };
         document.addEventListener('click', (e) => {
