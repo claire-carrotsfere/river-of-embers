@@ -1,0 +1,2603 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <title>Atmosphere 冬夜调试台</title>
+    <style>
+      :root {
+        --night: 8 11 27; /* panels, letterbox */
+        --snow: 224 229 247; /* text */
+        --lamp: #ffcb8c; /* active, firework centres */
+        --frost: #9fc6ff; /* where effects may appear */
+        --ember: #f07a58; /* keep clean */
+        --serif:
+          'Iowan Old Style', 'Palatino Linotype', Palatino, 'Book Antiqua', 'Songti SC', STSong, 'Noto Serif CJK SC',
+          'Source Han Serif SC', STZhongsong, SimSun, serif;
+        --sans:
+          'Segoe UI Variable Text', 'Segoe UI', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB',
+          'Microsoft YaHei UI', 'Microsoft YaHei', 'Noto Sans CJK SC', system-ui, sans-serif;
+        --drawer: 304px;
+        --ease: cubic-bezier(0.22, 0.7, 0.2, 1);
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+      }
+      body {
+        background: rgb(var(--night));
+        color: rgb(var(--snow));
+        font: 13px/1.5 var(--sans);
+        overflow: hidden;
+        -webkit-font-smoothing: antialiased;
+      }
+      button,
+      input,
+      textarea {
+        font: inherit;
+        color: inherit;
+      }
+      button {
+        background: none;
+        border: 0;
+        padding: 0;
+        cursor: pointer;
+      }
+      :focus {
+        outline: none;
+      }
+      :focus-visible {
+        outline: 1.5px solid var(--lamp);
+        outline-offset: 3px;
+        border-radius: 3px;
+      }
+      [hidden] {
+        display: none !important;
+      }
+
+      /* ---- stage ---- */
+      #frame {
+        position: fixed;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        overflow: hidden;
+      }
+      #stage {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        transform-origin: 50% 50%;
+        transition: transform 0.7s var(--ease);
+        touch-action: none;
+      }
+      body.regions #stage {
+        transform: translate(calc(var(--drawer) / -2), -26px) scale(var(--fit, 0.82));
+      }
+      body.framed.drawer:not(.regions):not(.bare) #stage {
+        transform: translateX(calc(var(--drawer) / -2)) scale(var(--aside, 1));
+      }
+      #backdrop,
+      #host {
+        position: absolute;
+        inset: 0;
+      }
+      #stage.sky #host {
+        cursor: crosshair;
+      }
+      #backdrop > * {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        display: block;
+      }
+      .checker {
+        background: conic-gradient(#8a8d99 25%, #6b6e7b 0 50%, #8a8d99 0 75%, #6b6e7b 0) 0 0 / 36px 36px;
+      }
+
+      /* ---- the embankment: one line, lamps standing on it, names below ---- */
+      #sill {
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 5;
+        display: flex;
+        align-items: flex-end;
+        gap: 44px;
+        padding: 74px max(30px, env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom))
+          max(30px, env(safe-area-inset-left));
+        background: linear-gradient(to top, rgb(var(--night) / 0.92), rgb(var(--night) / 0.66) 42%, rgb(var(--night) / 0));
+        pointer-events: none;
+        transition:
+          transform 0.5s var(--ease),
+          opacity 0.4s,
+          right 0.55s var(--ease);
+      }
+      #sill > * {
+        pointer-events: auto;
+      }
+      #sill::before {
+        content: '';
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: calc(49px + env(safe-area-inset-bottom));
+        height: 1px;
+        background: linear-gradient(
+          to right,
+          rgb(var(--snow) / 0.05),
+          rgb(var(--snow) / 0.22) 8%,
+          rgb(var(--snow) / 0.22) 92%,
+          rgb(var(--snow) / 0.05)
+        );
+      }
+      /* during a finale a light walks along the embankment, carrying the name of what is in the sky */
+      #walk {
+        position: absolute;
+        left: 0;
+        bottom: calc(49px + env(safe-area-inset-bottom));
+        height: 1px;
+        width: var(--at, 0%);
+        padding: 0;
+        background: linear-gradient(to right, rgb(255 203 140 / 0), rgb(255 203 140 / 0.8));
+        pointer-events: none !important;
+        opacity: 0;
+        transition: opacity 1.2s;
+      }
+      #walk.on {
+        opacity: 1;
+      }
+      #walk::after {
+        content: '';
+        position: absolute;
+        right: -2px;
+        top: -2px;
+        width: 5px;
+        height: 5px;
+        border-radius: 50%;
+        background: #fff0d4;
+        box-shadow:
+          0 0 6px 1px rgb(255 205 140 / 0.9),
+          0 0 20px 5px rgb(255 178 96 / 0.4);
+      }
+      #walk span {
+        position: absolute;
+        right: 0;
+        bottom: 38px;
+        transform: translateX(50%);
+        font: 14px/1.3 var(--serif);
+        color: #fff2dd;
+        text-shadow:
+          0 0 10px rgb(var(--night)),
+          0 0 3px rgb(var(--night));
+        white-space: nowrap;
+        transition: opacity 0.5s;
+      }
+      #walk span.swap {
+        opacity: 0;
+      }
+      body.bare #sill {
+        transform: translateY(100%);
+        opacity: 0;
+        visibility: hidden;
+        transition:
+          transform 0.5s var(--ease),
+          opacity 0.4s,
+          visibility 0s 0.5s;
+      }
+      .group {
+        display: flex;
+        align-items: flex-end;
+      }
+      #scenes {
+        gap: 6px;
+        margin-left: -12px;
+      }
+      .scene {
+        position: relative;
+        padding: 32px 12px 2px;
+        font: 17px/1.35 var(--serif);
+        color: rgb(var(--snow) / 0.62);
+        transition: color 0.3s;
+        white-space: nowrap;
+      }
+      .scene:hover {
+        color: rgb(var(--snow) / 0.95);
+      }
+      .scene::before {
+        content: '';
+        position: absolute;
+        left: 50%;
+        bottom: 33px;
+        width: 1px;
+        height: 17px;
+        background: rgb(var(--snow) / 0.34);
+      }
+      .scene::after {
+        content: '';
+        position: absolute;
+        left: 50%;
+        bottom: 49px;
+        width: 5px;
+        height: 5px;
+        margin-left: -2px;
+        border-radius: 50%;
+        background: rgb(var(--snow) / 0.38);
+        transition:
+          background 0.5s,
+          box-shadow 0.8s;
+      }
+      .scene[aria-pressed='true'] {
+        color: #fff2dd;
+      }
+      .scene[aria-pressed='true']::after {
+        background: #fff0d4;
+        box-shadow:
+          0 0 5px 1px rgb(255 205 140 / 0.9),
+          0 0 22px 7px rgb(255 178 96 / 0.42),
+          0 14px 16px 1px rgb(255 178 96 / 0.16);
+      }
+      #launch {
+        gap: 26px;
+        margin: 0 auto;
+      }
+      .fire {
+        position: relative;
+        padding: 26px 2px 4px;
+        color: rgb(var(--snow) / 0.8);
+        white-space: nowrap;
+        transition: color 0.25s;
+      }
+      .fire:hover {
+        color: #fff;
+      }
+      .fire svg {
+        position: absolute;
+        left: 50%;
+        bottom: 38px;
+        width: 26px;
+        height: 26px;
+        margin-left: -13px;
+        stroke: var(--lamp);
+        stroke-width: 1.1;
+        fill: none;
+        stroke-linecap: round;
+        opacity: 0.78;
+        transition:
+          opacity 0.25s,
+          transform 0.5s var(--ease);
+      }
+      .fire:hover svg {
+        opacity: 1;
+        transform: translateY(-2px);
+      }
+      .fire.lit svg {
+        animation: lit 0.9s var(--ease);
+      }
+      @keyframes lit {
+        0% {
+          transform: scale(0.4);
+          opacity: 0;
+        }
+        45% {
+          transform: translateY(-5px) scale(1.25);
+          opacity: 1;
+          filter: drop-shadow(0 0 7px #ffb765);
+        }
+        100% {
+          transform: none;
+        }
+      }
+      #tools {
+        gap: 2px;
+        margin-right: -8px;
+      }
+      .tool {
+        width: 34px;
+        height: 32px;
+        display: grid;
+        place-items: center;
+        color: rgb(var(--snow) / 0.66);
+        transition: color 0.2s;
+      }
+      .tool:hover {
+        color: #fff;
+      }
+      .tool[aria-pressed='true'],
+      .tool[aria-expanded='true'] {
+        color: var(--lamp);
+      }
+      .tool svg,
+      .mini svg {
+        width: 19px;
+        height: 19px;
+        stroke: currentColor;
+        stroke-width: 1.4;
+        fill: none;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+
+      #backs {
+        position: fixed;
+        right: max(24px, env(safe-area-inset-right));
+        bottom: calc(70px + env(safe-area-inset-bottom));
+        z-index: 6;
+        display: flex;
+        align-items: center;
+        gap: 18px;
+        transition:
+          right 0.5s var(--ease),
+          opacity 0.3s;
+      }
+      body.drawer #backs {
+        right: calc(var(--drawer) + 24px);
+      }
+      body.bare #backs {
+        opacity: 0;
+        pointer-events: none;
+      }
+      #backs button {
+        padding: 4px 0;
+        color: #fff;
+        opacity: 0.72;
+        text-shadow:
+          0 0 10px rgb(var(--night)),
+          0 0 3px rgb(var(--night));
+      }
+      #backs button:hover {
+        opacity: 1;
+      }
+      #backs button[aria-pressed='true'] {
+        opacity: 1;
+        box-shadow: 0 1px 0 var(--lamp);
+      }
+
+      #handle {
+        position: fixed;
+        left: 50%;
+        bottom: 0;
+        z-index: 7;
+        width: 128px;
+        height: 30px;
+        margin-left: -64px;
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.5s;
+      }
+      #handle::after {
+        content: '';
+        position: absolute;
+        left: 38px;
+        right: 38px;
+        bottom: 9px;
+        height: 2px;
+        border-radius: 2px;
+        background: rgb(var(--snow) / 0.7);
+      }
+      body.bare #handle {
+        pointer-events: auto;
+        opacity: 0.5;
+      }
+      body.bare.idle #handle {
+        opacity: 0;
+      }
+      body.bare #handle:hover,
+      body.bare #handle:focus-visible {
+        opacity: 1;
+      }
+      body.bare.idle {
+        cursor: none;
+      }
+
+      #hint {
+        position: fixed;
+        left: 50%;
+        top: 13%;
+        z-index: 4;
+        transform: translateX(-50%);
+        font: 16px/1.5 var(--serif);
+        color: rgb(var(--snow) / 0.8);
+        text-shadow: 0 0 18px rgb(var(--night));
+        pointer-events: none;
+        transition: opacity 1.2s;
+        white-space: nowrap;
+      }
+      #hint.gone {
+        opacity: 0;
+      }
+
+      /* ---- drawer ---- */
+      #drawer {
+        position: fixed;
+        top: 0;
+        right: 0;
+        bottom: 0;
+        width: var(--drawer);
+        z-index: 6;
+        padding: 24px 24px 22px;
+        overflow: auto;
+        overscroll-behavior: contain;
+        scrollbar-width: thin;
+        scrollbar-color: rgb(var(--snow) / 0.2) transparent;
+        background: rgb(var(--night) / 0.74);
+        -webkit-backdrop-filter: blur(20px) saturate(1.2);
+        backdrop-filter: blur(20px) saturate(1.2);
+        box-shadow: -1px 0 0 rgb(var(--snow) / 0.08);
+        transform: translateX(102%);
+        visibility: hidden;
+        transition:
+          transform 0.55s var(--ease),
+          visibility 0s 0.55s;
+      }
+      body.drawer:not(.bare) #drawer {
+        transform: none;
+        visibility: visible;
+        transition: transform 0.55s var(--ease);
+      }
+      body.drawer #sill {
+        right: var(--drawer);
+      }
+      .head {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        margin-bottom: 18px;
+      }
+      h2 {
+        margin: 0;
+        font: 21px/1.3 var(--serif);
+      }
+      .mini {
+        display: inline-grid;
+        place-items: center;
+        width: 28px;
+        height: 28px;
+        color: rgb(var(--snow) / 0.7);
+      }
+      .mini:hover {
+        color: #fff;
+      }
+      .mini:disabled {
+        opacity: 0.28;
+        cursor: default;
+      }
+      .row {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        align-items: baseline;
+        margin: 0 0 17px;
+      }
+      .row output {
+        color: rgb(var(--snow) / 0.62);
+        font-variant-numeric: tabular-nums;
+      }
+      .row input[type='range'] {
+        grid-column: 1 / -1;
+      }
+      input[type='range'] {
+        -webkit-appearance: none;
+        appearance: none;
+        width: 100%;
+        height: 22px;
+        margin: 0;
+        background: none;
+        cursor: pointer;
+      }
+      input[type='range']::-webkit-slider-runnable-track {
+        height: 1.5px;
+        background: linear-gradient(to right, var(--lamp) var(--p, 50%), rgb(var(--snow) / 0.24) 0);
+      }
+      input[type='range'].mid::-webkit-slider-runnable-track {
+        background: linear-gradient(
+          to right,
+          rgb(var(--snow) / 0.24) min(50%, var(--p)),
+          var(--lamp) 0 max(50%, var(--p)),
+          rgb(var(--snow) / 0.24) 0
+        );
+      }
+      input[type='range']::-moz-range-track {
+        height: 1.5px;
+        background: linear-gradient(to right, var(--lamp) var(--p, 50%), rgb(var(--snow) / 0.24) 0);
+      }
+      input[type='range'].mid::-moz-range-track {
+        background: linear-gradient(
+          to right,
+          rgb(var(--snow) / 0.24) min(50%, var(--p)),
+          var(--lamp) 0 max(50%, var(--p)),
+          rgb(var(--snow) / 0.24) 0
+        );
+      }
+      input[type='range']::-webkit-slider-thumb {
+        -webkit-appearance: none;
+        width: 11px;
+        height: 11px;
+        margin-top: -5px;
+        border-radius: 50%;
+        background: #fff0d8;
+        box-shadow: 0 0 10px rgb(255 190 110 / 0.55);
+        transition: transform 0.2s;
+      }
+      input[type='range']::-moz-range-thumb {
+        width: 11px;
+        height: 11px;
+        border: 0;
+        border-radius: 50%;
+        background: #fff0d8;
+        box-shadow: 0 0 10px rgb(255 190 110 / 0.55);
+      }
+      input[type='range']:hover::-webkit-slider-thumb {
+        transform: scale(1.25);
+      }
+      .choices {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px 18px;
+        margin: 2px 0 20px;
+      }
+      .choices button {
+        padding: 3px 0;
+        color: rgb(var(--snow) / 0.6);
+        transition: color 0.2s;
+      }
+      .choices button:hover {
+        color: #fff;
+      }
+      .choices button[aria-pressed='true'] {
+        color: #fff2dd;
+        box-shadow: 0 1px 0 var(--lamp);
+      }
+      .label {
+        margin: 0 0 3px;
+      }
+      .rule {
+        height: 1px;
+        margin: 4px 0 20px;
+        background: rgb(var(--snow) / 0.1);
+        border: 0;
+      }
+      .swatches {
+        display: flex;
+        align-items: center;
+        gap: 13px;
+        margin: 6px 0 22px;
+      }
+      .sw {
+        width: 30px;
+        height: 30px;
+        border-radius: 50%;
+        position: relative;
+      }
+      .sw::before {
+        content: '';
+        position: absolute;
+        inset: 3px;
+        border-radius: 50%;
+        background: var(--g);
+      }
+      .sw[aria-pressed='true'] {
+        box-shadow: 0 0 0 1px var(--lamp);
+      }
+      .sw input {
+        position: absolute;
+        inset: 0;
+        opacity: 0;
+        width: 100%;
+        height: 100%;
+        cursor: pointer;
+      }
+      .inline {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        margin-bottom: 18px;
+      }
+      .num {
+        width: 92px;
+        background: none;
+        border: 0;
+        border-bottom: 1px solid rgb(var(--snow) / 0.28);
+        padding: 3px 0;
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+        border-radius: 0;
+      }
+      .num:focus {
+        border-color: var(--lamp);
+        outline: none;
+      }
+      .link {
+        color: rgb(var(--snow) / 0.78);
+        padding: 3px 0;
+        box-shadow: 0 1px 0 rgb(var(--snow) / 0.26);
+      }
+      .link:hover {
+        color: #fff;
+        box-shadow: 0 1px 0 var(--lamp);
+      }
+      .link:disabled {
+        opacity: 0.35;
+        pointer-events: none;
+      }
+      dl.keys {
+        display: grid;
+        grid-template-columns: auto 1fr;
+        gap: 3px 14px;
+        margin: 0;
+        color: rgb(var(--snow) / 0.58);
+        font-size: 12px;
+      }
+      dl.keys dt {
+        color: rgb(var(--snow) / 0.86);
+      }
+      dl.keys dd {
+        margin: 0;
+      }
+      .foot {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-top: 22px;
+        color: rgb(var(--snow) / 0.55);
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .zone {
+        display: grid;
+        grid-template-columns: 1fr auto auto;
+        align-items: center;
+        gap: 2px;
+        min-height: 34px;
+      }
+      .zone > span {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+      }
+      .zone > span::before {
+        content: '';
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--c);
+      }
+      .zone.keep > span::before {
+        border-radius: 1px;
+      }
+      .zone.allow > span::before {
+        border-radius: 50%;
+        background: none;
+        box-shadow: inset 0 0 0 1.5px var(--c);
+      }
+      .zone .mini[aria-pressed='true'] {
+        color: var(--c);
+        box-shadow: 0 1px 0 var(--c);
+      }
+      .items {
+        margin: 0 0 12px;
+        padding: 0 0 0 16px;
+        list-style: none;
+      }
+      .items li {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        min-height: 27px;
+        color: rgb(var(--snow) / 0.62);
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+        white-space: pre;
+        cursor: default;
+      }
+      .items li.on {
+        color: #fff;
+      }
+      .items button {
+        padding: 2px 4px;
+        margin-left: 6px;
+        color: rgb(var(--snow) / 0.55);
+      }
+      .items button:hover {
+        color: #fff;
+      }
+      .tip {
+        min-height: 37px;
+        margin: 2px 0 14px;
+        color: rgb(var(--snow) / 0.6);
+        font-size: 12px;
+      }
+      .bar {
+        display: flex;
+        gap: 18px;
+        align-items: center;
+        margin: 0 0 20px;
+      }
+      textarea {
+        width: 100%;
+        height: 178px;
+        resize: vertical;
+        margin: 4px 0 10px;
+        padding: 9px 10px;
+        background: rgb(0 0 0 / 0.26);
+        border: 0;
+        box-shadow: inset 0 0 0 1px rgb(var(--snow) / 0.12);
+        font:
+          11px/1.55 ui-monospace,
+          'Cascadia Mono',
+          Consolas,
+          Menlo,
+          monospace;
+        color: rgb(var(--snow) / 0.84);
+        tab-size: 2;
+        border-radius: 2px;
+      }
+      textarea:focus {
+        box-shadow: inset 0 0 0 1px rgb(var(--snow) / 0.34);
+        outline: none;
+      }
+      .note {
+        min-height: 19px;
+        margin: 0;
+        font-size: 12px;
+        color: rgb(var(--snow) / 0.7);
+      }
+      .note.bad {
+        color: #ffa48a;
+      }
+
+      /* ---- region editor on the stage ---- */
+      #editor {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        overflow: visible;
+        pointer-events: none;
+        opacity: 0;
+        transition: opacity 0.3s;
+      }
+      body.regions.outlines #editor {
+        opacity: 1;
+      }
+      body.regions #editor {
+        pointer-events: auto;
+      }
+      body.drawing #editor {
+        cursor: crosshair;
+      }
+      body.regions #stage {
+        overflow: visible;
+        box-shadow: 0 0 0 1px rgb(var(--snow) / 0.16);
+      }
+      body.regions #host,
+      body.regions #backdrop {
+        overflow: hidden;
+      }
+      #editor .shape {
+        stroke-width: 1.4;
+        vector-effect: non-scaling-stroke;
+      }
+      #editor .allow {
+        stroke: var(--frost);
+        stroke-dasharray: 6 5;
+        fill: rgb(159 198 255 / 0.05);
+      }
+      #editor .exclude {
+        stroke: var(--ember);
+        fill: url(#hatch);
+      }
+      #editor .target {
+        stroke: var(--lamp);
+        fill: rgb(255 203 140 / 0.04);
+      }
+      #editor .sel {
+        stroke-width: 2.2;
+      }
+      body.regions:not(.drawing) #editor .shape {
+        cursor: move;
+      }
+      #editor .shore {
+        fill: none;
+        stroke: var(--lamp);
+        stroke-opacity: 0.42;
+        stroke-width: 1;
+        stroke-dasharray: 2 5;
+        vector-effect: non-scaling-stroke;
+        pointer-events: none;
+      }
+      #editor .target {
+        pointer-events: none;
+      }
+      #editor .ring {
+        fill: none;
+        stroke: transparent;
+        pointer-events: stroke;
+        cursor: nwse-resize;
+      }
+      body.drawing #editor * {
+        cursor: crosshair !important;
+      }
+      #editor .dot {
+        fill: var(--lamp);
+      }
+      #editor .h {
+        fill: rgb(var(--night));
+        stroke-width: 1.6;
+      }
+      #editor .hit {
+        fill: transparent;
+        stroke: transparent;
+      }
+      #editor .allow-c {
+        stroke: var(--frost);
+      }
+      #editor .exclude-c {
+        stroke: var(--ember);
+      }
+      #editor .target-c {
+        stroke: var(--lamp);
+      }
+      #editor text {
+        fill: #fff2dd;
+        font: 12px var(--sans);
+        font-variant-numeric: tabular-nums;
+        paint-order: stroke;
+        stroke: rgb(var(--night) / 0.8);
+        stroke-width: 3px;
+        pointer-events: none;
+      }
+
+      #missing {
+        position: fixed;
+        inset: 0;
+        z-index: 20;
+        display: grid;
+        place-content: center;
+        text-align: center;
+        background: rgb(var(--night));
+        padding: 32px;
+        font: 18px/1.7 var(--serif);
+      }
+      #missing small {
+        font: 13px/1.7 var(--sans);
+        color: rgb(var(--snow) / 0.65);
+      }
+
+      @media (max-width: 900px) {
+        #sill {
+          gap: 26px;
+          padding-left: 20px;
+          padding-right: 20px;
+        }
+        #launch {
+          gap: 18px;
+        }
+      }
+      @media (max-width: 720px) {
+        :root {
+          --drawer: 0px;
+        }
+        #sill {
+          flex-wrap: wrap;
+          row-gap: 4px;
+          column-gap: 10px;
+          justify-content: space-between;
+          padding-top: 60px;
+        }
+        #sill::before,
+        #walk {
+          bottom: calc(96px + env(safe-area-inset-bottom));
+        }
+        #scenes {
+          width: calc(100% + 20px);
+          justify-content: space-between;
+          margin: 0 -10px 6px;
+        }
+        .scene {
+          padding-left: 8px;
+          padding-right: 8px;
+          font-size: 16px;
+        }
+        #launch {
+          margin: 0;
+          gap: 16px;
+        }
+        .fire {
+          padding-top: 6px;
+        }
+        .fire svg {
+          display: none;
+        }
+        .tool {
+          width: 30px;
+        }
+        #drawer {
+          top: auto;
+          left: 0;
+          width: 100%;
+          max-height: 58%;
+          box-shadow: 0 -1px 0 rgb(var(--snow) / 0.1);
+          transform: translateY(102%);
+          padding-bottom: calc(22px + env(safe-area-inset-bottom));
+        }
+        body.drawer #sill {
+          opacity: 0;
+          visibility: hidden;
+        }
+        body.regions #stage {
+          transform: translateY(-28%) scale(0.44);
+        }
+        #backs {
+          bottom: calc(118px + env(safe-area-inset-bottom));
+          left: 20px;
+          right: 20px !important;
+          justify-content: space-between;
+        }
+        body.drawer #backs {
+          display: none;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        *::before,
+        *::after {
+          transition-duration: 0.01ms !important;
+          animation: none !important;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main id="frame">
+      <div id="stage">
+        <div id="backdrop" hidden></div>
+        <div id="host"></div>
+        <svg id="editor" aria-hidden="true">
+          <defs>
+            <pattern id="hatch" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+              <rect width="9" height="9" fill="#f07a58" fill-opacity=".05" />
+              <line x1="0" y1="0" x2="0" y2="9" stroke="#f07a58" stroke-opacity=".34" stroke-width="1.6" />
+            </pattern>
+          </defs>
+          <g id="shapes"></g>
+        </svg>
+      </div>
+    </main>
+    <p id="hint" class="gone"></p>
+
+    <div id="backs" class="group" role="group" hidden></div>
+
+    <footer id="sill">
+      <div id="walk" aria-hidden="true"><span></span></div>
+      <div id="scenes" class="group" role="group"></div>
+      <div id="launch" class="group" role="group">
+        <button class="fire" data-fire="single"
+          ><svg viewBox="0 0 26 26">
+            <path d="M13 13v-8M13 13l5.7-5.7M13 13h8M13 13l5.2 5.8M13 13v8M13 13l-5.7 5.2M13 13H5M13 13L7.4 7.3" /></svg
+          ><span></span
+        ></button>
+        <button class="fire" data-fire="double"
+          ><svg viewBox="0 0 26 26">
+            <path
+              d="M8.5 15.5v-5M8.5 15.5l3.8-3.2M8.5 15.5l4.2 2.6M8.5 15.5v5.4M8.5 15.5l-4.3 2.7M8.5 15.5l-3.9-3.2M18.5 7.5V3.8M18.5 7.5l3.2-1.9M18.5 7.5l3.2 2M18.5 7.5v3.8M18.5 7.5l-3.2 2M18.5 7.5l-3.1-2"
+            /></svg
+          ><span></span
+        ></button>
+        <button class="fire" data-fire="finale"
+          ><svg viewBox="0 0 26 26">
+            <path
+              d="M13 10C9.500 4 5 5 3.500 11M13 10c-1.500-4-6-4.500-7.500 6M13 10c-1-1-3.500 3-3.500 9M13 10v12M13 10c1-1 3.500 3 3.500 9M13 10c1.500-4 6-4.500 7.500 6M13 10c3.500-6 8-5 9.500 1M13 10V3"
+            /></svg
+          ><span></span
+        ></button>
+      </div>
+      <div id="tools" class="group">
+        <button class="tool" id="b-play"
+          ><svg viewBox="0 0 20 20">
+            <path class="i-pause" d="M7 4.500v11M13 4.500v11" />
+            <path class="i-play" d="M6.500 4.200l9 5.800-9 5.800z" hidden /></svg
+        ></button>
+        <button class="tool" id="b-replay"
+          ><svg viewBox="0 0 20 20"><path d="M4 10a6 6 0 1 0 2-4.500M4.200 2.800v3.400h3.400" /></svg
+        ></button>
+        <button class="tool" id="b-overlay" aria-pressed="false"
+          ><svg viewBox="0 0 20 20">
+            <path d="M10 3l7 3.700-7 3.700-7-3.700z" />
+            <path d="M3 10.200l7 3.700 7-3.700" stroke-dasharray="1.800 2.300" />
+            <path d="M3 13.600l7 3.700 7-3.700" stroke-dasharray="1.800 2.300" /></svg
+        ></button>
+        <button class="tool" id="b-tune" aria-expanded="false" aria-controls="drawer"
+          ><svg viewBox="0 0 20 20">
+            <path d="M3 6h7M14 6h3M3 14h3M10 14h7" />
+            <circle cx="12" cy="6" r="1.900" />
+            <circle cx="8" cy="14" r="1.900" /></svg
+        ></button>
+        <button class="tool" id="b-regions" aria-expanded="false" aria-controls="drawer"
+          ><svg viewBox="0 0 20 20">
+            <path d="M4 6.500l7-3 5.500 5-3 7.500-8-1.500z" />
+            <circle cx="4" cy="6.500" r="1.100" />
+            <circle cx="11" cy="3.500" r="1.100" />
+            <circle cx="16.500" cy="8.500" r="1.100" />
+            <circle cx="13.500" cy="16" r="1.100" />
+            <circle cx="5.500" cy="14.500" r="1.100" /></svg
+        ></button>
+        <button class="tool" id="b-full"
+          ><svg viewBox="0 0 20 20"><path d="M3.500 7.500v-4h4M12.500 3.500h4v4M16.500 12.500v4h-4M7.500 16.500h-4v-4" /></svg
+        ></button>
+        <button class="tool" id="b-hide"
+          ><svg viewBox="0 0 20 20"><path d="M4.500 8l5.500 5 5.500-5" /></svg
+        ></button>
+      </div>
+    </footer>
+    <button id="handle"></button>
+
+    <aside id="drawer">
+      <section id="tune">
+        <div class="head"
+          ><h2 data-t="tune"></h2
+          ><button class="mini" data-close
+            ><svg viewBox="0 0 20 20"><path d="M5 5l10 10M15 5L5 15" /></svg></button
+        ></div>
+        <p class="label" data-t="show"></p>
+        <div class="choices" id="effects" role="group"></div>
+        <div id="sliders"></div>
+        <p class="label" data-t="palette"></p>
+        <div class="swatches" id="palettes" role="group"></div>
+        <hr class="rule" />
+        <p class="label" data-t="pane"></p>
+        <div class="choices" id="pane" role="group"></div>
+        <p class="label" data-t="aspect"></p>
+        <div class="choices" id="aspect" role="group"></div>
+        <p class="label" data-t="motion"></p>
+        <div class="choices" id="motion" role="group"></div>
+        <div class="inline"
+          ><label for="seed" data-t="seed"></label
+          ><span
+            ><button class="link" id="b-seed" data-t="another"></button>&ensp;<input
+              class="num"
+              id="seed"
+              inputmode="numeric"
+              autocomplete="off" /></span
+        ></div>
+        <hr class="rule" />
+        <dl class="keys" id="keys"></dl>
+        <div class="foot"><span id="fps"></span><button class="link" id="b-lang"></button></div>
+      </section>
+
+      <section id="regions" hidden>
+        <div class="head"
+          ><h2 data-t="regions"></h2
+          ><button class="mini" data-close
+            ><svg viewBox="0 0 20 20"><path d="M5 5l10 10M15 5L5 15" /></svg></button
+        ></div>
+        <div class="zone" style="--c: var(--lamp)"
+          ><span data-t="targets"></span><i></i
+          ><button class="mini" data-draw="target"
+            ><svg viewBox="0 0 20 20">
+              <circle cx="10" cy="10" r="6.500" />
+              <path d="M10 7.500v5M7.500 10h5" /></svg></button
+        ></div>
+        <ul class="items" id="l-targets"></ul>
+        <div class="zone allow" style="--c: var(--frost)"
+          ><span data-t="allow"></span
+          ><button class="mini" data-draw="allow-rect"
+            ><svg viewBox="0 0 20 20"><rect x="3.500" y="5" width="13" height="10" /></svg></button
+          ><button class="mini" data-draw="allow-poly"
+            ><svg viewBox="0 0 20 20"><path d="M4 7l7-3.500 5.500 5.500-3.500 7-7.500-2z" /></svg></button
+        ></div>
+        <ul class="items" id="l-allow"></ul>
+        <div class="zone keep" style="--c: var(--ember)"
+          ><span data-t="exclude"></span
+          ><button class="mini" data-draw="exclude-rect"
+            ><svg viewBox="0 0 20 20"><rect x="3.500" y="5" width="13" height="10" /></svg></button
+          ><button class="mini" data-draw="exclude-poly"
+            ><svg viewBox="0 0 20 20"><path d="M4 7l7-3.500 5.500 5.500-3.500 7-7.500-2z" /></svg></button
+        ></div>
+        <ul class="items" id="l-exclude"></ul>
+        <p class="tip" id="tip" aria-live="polite"></p>
+        <div class="row"
+          ><label for="feather" data-t="feather"></label><output id="o-feather"></output
+          ><input type="range" id="feather" min="0" max="0.2" step="0.005"
+        /></div>
+        <div class="bar">
+          <button class="link" id="b-undo" data-t="undo"></button><button class="link" id="b-redo" data-t="redo"></button
+          ><button class="link" id="b-clear" data-t="clear"></button><button class="link" id="b-lines"></button>
+        </div>
+        <hr class="rule" />
+        <div class="inline" style="margin-bottom: 4px"
+          ><label for="json" data-t="config"></label><button class="link" id="b-sample" data-t="sample"></button
+        ></div>
+        <textarea id="json" spellcheck="false" autocomplete="off" autocapitalize="off"></textarea>
+        <div class="bar" style="margin-bottom: 8px"
+          ><button class="link" id="b-apply" data-t="apply" disabled></button
+          ><button class="link" id="b-copy" data-t="copy"></button><button class="link" id="b-export" data-t="export"></button
+          ><button class="link" id="b-import" data-t="import"></button
+          ><input type="file" id="file" accept=".json,application/json" hidden
+        /></div>
+        <p class="note" id="note" role="status"></p>
+      </section>
+    </aside>
+
+    <script src="./atmosphere.js"></script>
+    <script>
+      (() => {
+        'use strict';
+        const $ = (s, r) => (r || document).querySelector(s),
+          $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
+        const body = document.body,
+          stage = $('#stage'),
+          host = $('#host'),
+          backdrop = $('#backdrop');
+
+        /* ------------------------------------------------------------------ words */
+        const T = {
+          zh: {
+            lang: 'zh-CN',
+            other: 'English',
+            quiet: '静夜',
+            window: '窗前',
+            panorama: '全景',
+            still: '凝时',
+            finale: '终章',
+            single: '一朵',
+            double: '两朵',
+            grand: '终曲',
+            play: '播放',
+            pause: '暂停',
+            replay: '从头播放',
+            overlay: '透明层',
+            tune: '调校',
+            regions: '区域',
+            full: '全屏',
+            hide: '收起界面',
+            showui: '展开界面',
+            close: '关闭',
+            show: '显示',
+            snow: '雪',
+            stars: '星',
+            stardust: '星尘',
+            fireworks: '烟花',
+            density: '密度',
+            brightness: '亮度',
+            speed: '速度',
+            wind: '风',
+            time: '时间',
+            palette: '烟花配色',
+            champagne: '香槟',
+            honey: '蜂蜜',
+            rose: '暖粉',
+            silver: '银白',
+            custom: '自选颜色',
+            pane: '窗格',
+            auto: '随场景',
+            on: '显示',
+            off: '隐藏',
+            aspect: '画幅',
+            fill: '充满',
+            motion: '减少动态',
+            system: '随系统',
+            yes: '开',
+            no: '关',
+            seed: '种子',
+            another: '换一座城',
+            scenery: '风景',
+            solid: '纯色',
+            checker: '棋盘',
+            blocks: '色块',
+            colour: '颜色',
+            hint: '点击夜空，放一朵',
+            targets: '烟花中心',
+            allow: '允许范围',
+            exclude: '禁绘区',
+            feather: '边缘羽化',
+            undo: '撤销',
+            redo: '重做',
+            clear: '清空',
+            lines: '隐藏轮廓',
+            nolines: '显示轮廓',
+            config: '配置 JSON',
+            sample: '载入示例',
+            apply: '应用',
+            copy: '复制',
+            export: '导出',
+            import: '导入',
+            rect: '框选',
+            poly: '多边形',
+            add: '添加中心',
+            test: '试放',
+            del: '删除',
+            points: '个顶点',
+            tipIdle: '拖动图形可移动，拖动圆点可改形状。',
+            tipTarget: '点击放置中心，按住拖动可定半径。',
+            tipRect: '在舞台上拖出一个矩形。',
+            tipPoly: '逐点点击，点回起点或按 Enter 闭合，Esc 取消。',
+            copied: '已复制，可直接传给 createAtmosphere。',
+            applied: '已应用。',
+            exported: '已导出 atmosphere-config.json。',
+            bad: '不是有效的 JSON：',
+            shape: '没有找到可用的配置字段。',
+            nocopy: '浏览器不允许复制，请手动选中文本。',
+            acts: {
+              call: '应答',
+              tide: '河上',
+              crossing: '交错',
+              garden: '千轮',
+              planets: '星环',
+              arch: '花拱',
+              palms: '椰树',
+              curtain: '垂帘',
+              solo: '独放',
+              breath: '静',
+              gather: '渐密',
+              crown: '锦冠'
+            },
+            kSpace: '暂停或播放',
+            kNum: '切换场景',
+            kFire: '一朵、两朵、终曲',
+            kH: '收起界面',
+            kF: '全屏',
+            kR: '从头播放',
+            space: '空格'
+          },
+          en: {
+            lang: 'en',
+            other: '中文',
+            quiet: 'Quiet',
+            window: 'Window',
+            panorama: 'Panorama',
+            still: 'Still',
+            finale: 'Finale',
+            single: 'One',
+            double: 'Two',
+            grand: 'Full show',
+            play: 'Play',
+            pause: 'Pause',
+            replay: 'Play from the start',
+            overlay: 'Transparent layer',
+            tune: 'Tune',
+            regions: 'Regions',
+            full: 'Full screen',
+            hide: 'Hide controls',
+            showui: 'Show controls',
+            close: 'Close',
+            show: 'Show',
+            snow: 'Snow',
+            stars: 'Stars',
+            stardust: 'Stardust',
+            fireworks: 'Fireworks',
+            density: 'Density',
+            brightness: 'Brightness',
+            speed: 'Speed',
+            wind: 'Wind',
+            time: 'Time',
+            palette: 'Firework colour',
+            champagne: 'Champagne',
+            honey: 'Honey',
+            rose: 'Rose',
+            silver: 'Silver',
+            custom: 'Pick a colour',
+            pane: 'Window bars',
+            auto: 'As the scene',
+            on: 'Show',
+            off: 'Hide',
+            aspect: 'Frame',
+            fill: 'Fill',
+            motion: 'Reduce motion',
+            system: 'As the system',
+            yes: 'On',
+            no: 'Off',
+            seed: 'Seed',
+            another: 'Another town',
+            scenery: 'Landscape',
+            solid: 'Solid',
+            checker: 'Checker',
+            blocks: 'Shapes',
+            colour: 'Colour',
+            hint: 'Click the sky to launch one',
+            targets: 'Firework centres',
+            allow: 'Allowed area',
+            exclude: 'Keep clean',
+            feather: 'Edge feather',
+            undo: 'Undo',
+            redo: 'Redo',
+            clear: 'Clear',
+            lines: 'Hide outlines',
+            nolines: 'Show outlines',
+            config: 'Config JSON',
+            sample: 'Load example',
+            apply: 'Apply',
+            copy: 'Copy',
+            export: 'Export',
+            import: 'Import',
+            rect: 'Rectangle',
+            poly: 'Polygon',
+            add: 'Add a centre',
+            test: 'Launch',
+            del: 'Delete',
+            points: 'points',
+            tipIdle: 'Drag a shape to move it, or a handle to reshape it.',
+            tipTarget: 'Click to place a centre. Keep dragging to set its radius.',
+            tipRect: 'Drag a rectangle on the stage.',
+            tipPoly: 'Click point by point. Close on the first point or press Enter; Esc cancels.',
+            copied: 'Copied. Pass it straight to createAtmosphere.',
+            applied: 'Applied.',
+            exported: 'Exported atmosphere-config.json.',
+            bad: 'Not valid JSON: ',
+            shape: 'No usable settings were found in it.',
+            nocopy: 'The browser blocked copying. Select the text and copy it by hand.',
+            acts: {
+              call: 'Call and answer',
+              tide: 'On the river',
+              crossing: 'Crossing stars',
+              garden: 'A thousand blooms',
+              planets: 'Ringed planets',
+              arch: 'An arch of flowers',
+              palms: 'Palms',
+              curtain: 'Horsetails',
+              solo: 'One great flower',
+              breath: 'A breath',
+              gather: 'Gathering',
+              crown: 'The golden crown'
+            },
+            kSpace: 'pause or play',
+            kNum: 'switch scene',
+            kFire: 'one, two, full show',
+            kH: 'hide controls',
+            kF: 'full screen',
+            kR: 'play from the start',
+            space: 'Space'
+          }
+        };
+        let lang = /^zh/i.test(navigator.language || '') ? 'zh' : 'en';
+        const t = (k) => T[lang][k];
+
+        if (typeof window.createAtmosphere !== 'function') {
+          const m = document.createElement('div');
+          m.id = 'missing';
+          m.innerHTML =
+            '<div>没有找到 atmosphere.js<br><small>请把 atmosphere.js 和 preview.html 放在同一个文件夹里，再重新打开。<br>atmosphere.js was not found. Keep it in the same folder as preview.html, then open the page again.</small></div>';
+          body.appendChild(m);
+          return;
+        }
+
+        /* ------------------------------------------------------------------ state */
+        const FRESH = () => ({
+          mode: 'background',
+          preset: 'quiet',
+          seed: 42,
+          density: 1,
+          brightness: 1,
+          speed: 1,
+          wind: 0.15,
+          palette: 'champagne',
+          effects: { snow: true, stars: true, stardust: true, fireworks: true },
+          window: { enabled: 'auto' },
+          reducedMotion: 'auto',
+          regions: { targets: [], allow: [], exclude: [], feather: 0.02 }
+        });
+        const S = FRESH();
+        let fx = null,
+          playing = true,
+          time = 1,
+          back = 'scenery',
+          solid = '#141a33',
+          busyUntil = 0,
+          stillTimer = 0,
+          moving = 'quiet'; // moving: the last scene in which time runs
+        const config = () => JSON.parse(JSON.stringify(S));
+        const start = () => {
+          if (fx) fx.destroy();
+          sky = null;
+          fx = window.createAtmosphere(host, Object.assign(config(), { onEvent: heard }));
+          if (!playing) fx.pause();
+          if (time !== 1) fx.setTimeScale(time, 0);
+          window.fx = fx;
+        };
+        let sky = null,
+          show = null; // where land begins, as the engine reports it (null: nowhere) · the finale now running
+        const heard = (type, d) => {
+          if (type === 'preset') {
+            S.preset = d.name;
+            paint();
+            writeJson();
+          } // the finale hands the stage back by itself
+          else if (type === 'skyline') {
+            sky = d.points;
+            if (body.classList.contains('regions')) draw();
+          } else if (type === 'movement' && show) {
+            show.t = d.atMs;
+            caption(d.name);
+          } else if (type === 'end') {
+            show = null;
+            $('#walk').classList.remove('on');
+          }
+        };
+        const shore = (x) => {
+          if (!sky || S.mode === 'overlay') return 1;
+          const q = Math.min(1, Math.max(0, x)) * (sky.length - 1),
+            i = Math.min(sky.length - 2, Math.floor(q));
+          return sky[i][1] + (sky[i + 1][1] - sky[i][1]) * (q - i);
+        };
+        const caption = (name) => {
+          const c = $('#walk span');
+          c.dataset.act = name;
+          c.classList.add('swap');
+          setTimeout(
+            () => {
+              c.textContent = t('acts')[c.dataset.act] || '';
+              c.classList.remove('swap');
+            },
+            c.textContent ? 420 : 0
+          );
+        };
+        let queued = null;
+        const push = (patch) => {
+          if (!queued) {
+            queued = {};
+            requestAnimationFrame(() => {
+              const p = queued;
+              queued = null;
+              fx.setOptions(p);
+            });
+          }
+          Object.assign(queued, JSON.parse(JSON.stringify(patch)));
+          writeJson();
+        };
+
+        /* ------------------------------------------------------------------ actions */
+        function scene(name) {
+          clearTimeout(stillTimer);
+          const was = S.preset;
+          S.preset = name;
+          if (name === 'quiet') {
+            show = null;
+            $('#walk').classList.remove('on');
+          } // quiet ends a show that is still running
+          if (name !== 'still') moving = name;
+          if (name === 'still' && was !== 'still' && performance.now() > busyUntil && S.effects.fireworks) {
+            launch('double', { riseMs: 500 });
+            stillTimer = setTimeout(() => fx.setPreset('still', 1500), 1500);
+          } // give time something to hold
+          else fx.setPreset(name, name === 'still' ? 1500 : 1400);
+          paint();
+          writeJson();
+        }
+        function launch(kind, o) {
+          if (S.preset === 'still' && !o) {
+            S.preset = moving;
+            fx.setPreset(moving, 700);
+            paint();
+            writeJson();
+          } // time has to run for a firework to open
+          if (kind === 'finale' && S.preset !== 'window' && S.preset !== 'finale') {
+            S.preset = 'finale';
+            fx.setPreset('finale', 1600);
+            paint();
+            writeJson();
+          } // look up; the engine returns to the scene we came from
+          const ms = fx.burst(kind, o) || 0;
+          busyUntil = performance.now() + ms * 0.6;
+          if (kind === 'finale') {
+            show = { t: 0, ms };
+            $('#walk span').textContent = '';
+            $('#walk').classList.add('on');
+          }
+          const b = $('[data-fire=' + kind + ']');
+          if (b && !o) {
+            b.classList.remove('lit');
+            void b.offsetWidth;
+            b.classList.add('lit');
+          }
+          $('#hint').classList.add('gone');
+        }
+        function toggle(v) {
+          playing = v === undefined ? !playing : v;
+          playing ? fx.play() : fx.pause();
+          paint();
+        }
+        function overlay(on) {
+          S.mode = on ? 'overlay' : 'background';
+          push({ mode: S.mode });
+          drawBackdrop();
+          paint();
+        }
+        function drawer(which) {
+          const open = body.classList.contains('drawer') && body.dataset.panel === which ? null : which;
+          body.classList.toggle('drawer', !!open);
+          body.classList.toggle('regions', open === 'regions');
+          body.dataset.panel = open || '';
+          if (open) {
+            $('#tune').hidden = open !== 'tune';
+            $('#regions').hidden = open !== 'regions';
+            $('#drawer').scrollTop = 0;
+          }
+          tool = null;
+          draft = null;
+          if (open !== 'regions') picked = null;
+          fit();
+          paint();
+          draw();
+        }
+        function bare(on) {
+          body.classList.toggle('bare', on);
+          if (on && body.dataset.panel) drawer(body.dataset.panel);
+          idle();
+        }
+        let idleT = 0;
+        const idle = () => {
+          body.classList.remove('idle');
+          clearTimeout(idleT);
+          idleT = setTimeout(() => body.classList.add('idle'), 2600);
+        };
+        addEventListener('pointermove', idle, { passive: true });
+        const full = () =>
+          document.fullscreenElement
+            ? document.exitFullscreen()
+            : (document.documentElement.requestFullscreen || (() => {})).call(document.documentElement);
+
+        /* ------------------------------------------------------------------ frame */
+        let ratio = 'fill';
+        function fit() {
+          const W = innerWidth,
+            H = innerHeight;
+          let w = W,
+            h = H;
+          if (ratio !== 'fill') {
+            const [a, b] = ratio.split(':').map(Number);
+            if (W / H > a / b) w = (H * a) / b;
+            else h = (W * b) / a;
+          }
+          stage.style.width = Math.round(w) + 'px';
+          stage.style.height = Math.round(h) + 'px';
+          const room = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--drawer')) || 0;
+          stage.style.setProperty('--fit', Math.min((W - room - 56) / w, (H - 116) / h).toFixed(4));
+          stage.style.setProperty('--aside', Math.min(1, (W - room) / w).toFixed(4));
+          body.classList.toggle('framed', ratio !== 'fill');
+        }
+        addEventListener('resize', () => {
+          fit();
+          drawBackdrop();
+          draw();
+        });
+
+        /* ------------------------------------------------------------------ backdrops for judging transparency */
+        const SHAPES = [
+          // geometric stand-ins for page content; the example regions follow them exactly
+          {
+            points: Array.from({ length: 32 }, (_, i) => {
+              const a = (i / 32) * Math.PI * 2;
+              return [0.27 + 0.105 * Math.cos(a), 0.56 + 0.187 * Math.sin(a)];
+            }),
+            fill: '#c8694a'
+          },
+          {
+            points: [
+              [0.44, 0.3],
+              [0.56, 0.3],
+              [0.56, 0.86],
+              [0.44, 0.86]
+            ],
+            fill: '#e7d8b6'
+          },
+          {
+            points: [
+              [0.62, 0.86],
+              [0.76, 0.36],
+              [0.9, 0.86]
+            ],
+            fill: '#5f86a8'
+          }
+        ].map((s) => ({ fill: s.fill, points: s.points.map((p) => p.map((v) => Math.round(v * 1e4) / 1e4)) }));
+        function drawBackdrop() {
+          backdrop.hidden = S.mode !== 'overlay';
+          if (backdrop.hidden) return;
+          const w = stage.clientWidth,
+            h = stage.clientHeight,
+            key = [back, solid, w, h].join();
+          if (backdrop.dataset.key === key) return;
+          backdrop.dataset.key = key;
+          backdrop.innerHTML = '';
+          if (back === 'solid') {
+            const d = document.createElement('div');
+            d.style.background = solid;
+            backdrop.append(d);
+          } else if (back === 'checker') {
+            const d = document.createElement('div');
+            d.className = 'checker';
+            backdrop.append(d);
+          } else if (back === 'blocks')
+            backdrop.innerHTML =
+              '<svg viewBox="0 0 1 1" preserveAspectRatio="none"><rect width="1" height="1" fill="#23294a"/><rect y=".86" width="1" height=".14" fill="#171c36"/>' +
+              SHAPES.map(
+                (s) => '<polygon points="' + s.points.map((p) => p.join()).join(' ') + '" fill="' + s.fill + '"/>'
+              ).join('') +
+              '</svg>';
+          else {
+            const c = document.createElement('canvas');
+            backdrop.append(c);
+            paintHills(c, w, h);
+          }
+        }
+        /** A pale morning in the hills, unlike the engine's own night on purpose. */
+        function paintHills(c, w, h) {
+          const k = Math.min(1.5, devicePixelRatio || 1);
+          c.width = w * k;
+          c.height = h * k;
+          const g = c.getContext('2d');
+          g.scale(k, k);
+          let a = 9176;
+          const r = () => (a = (a * 16807) % 2147483647) / 2147483647,
+            wave = Array.from({ length: 40 }, () => [r() * 6.28, 0.6 + r()]);
+          const sky = g.createLinearGradient(0, 0, 0, h * 0.78);
+          [
+            [0, '#47688c'],
+            [0.45, '#8aa3b4'],
+            [0.78, '#e3c3a6'],
+            [1, '#f1d9bd']
+          ].forEach((s) => sky.addColorStop(s[0], s[1]));
+          g.fillStyle = sky;
+          g.fillRect(0, 0, w, h);
+          const sun = g.createRadialGradient(w * 0.7, h * 0.56, 0, w * 0.7, h * 0.56, h * 0.55);
+          sun.addColorStop(0, 'rgba(255,240,214,.85)');
+          sun.addColorStop(0.12, 'rgba(255,226,186,.42)');
+          sun.addColorStop(1, 'rgba(255,214,170,0)');
+          g.fillStyle = sun;
+          g.fillRect(0, 0, w, h);
+          const tone = [
+            [176, 178, 180],
+            [140, 156, 166],
+            [104, 130, 146],
+            [70, 102, 118],
+            [42, 72, 86],
+            [22, 44, 56]
+          ];
+          tone.forEach((c0, i) => {
+            const base = h * (0.6 + i * 0.066),
+              amp = h * (0.085 - i * 0.006),
+              f = (2.1 + i * 0.75) / w;
+            g.beginPath();
+            g.moveTo(0, h);
+            for (let x = 0; x <= w; x += 3) {
+              let y = 0;
+              for (let o = 0; o < 6; o++) {
+                const p = wave[(i * 6 + o) % 40];
+                y += Math.sin(x * f * Math.pow(2, o) * p[1] * 3 + p[0]) / Math.pow(1.9, o);
+              }
+              g.lineTo(
+                x,
+                base - Math.abs(y) * amp * 0.62 - (i > 3 ? Math.abs(Math.sin(x * 0.21 + wave[(x | 0) % 40][0])) * h * 0.012 : 0)
+              );
+            }
+            g.lineTo(w, h);
+            const m = g.createLinearGradient(0, base - amp * 1.4, 0, base + h * 0.13);
+            m.addColorStop(0, 'rgb(' + c0 + ')');
+            m.addColorStop(1, 'rgb(' + c0.map((v, n) => Math.round(v * 0.62 + [214, 204, 194][n] * (0.38 - i * 0.05))) + ')');
+            g.fillStyle = m;
+            g.fill();
+          });
+        }
+
+        /* ------------------------------------------------------------------ region editor */
+        let tool = null,
+          draft = null,
+          picked = null,
+          grab = null;
+        const past = [],
+          future = [],
+          svg = $('#editor'),
+          layer = $('#shapes');
+        /* over a landscape a centre keeps most of its flower above the skyline, the way the engine will launch it: drag it onto land and it slides along the ridge */
+        const aloft = (x, y, r) => {
+          if (S.mode !== 'background') return y;
+          const w = stage.clientWidth,
+            h = stage.clientHeight,
+            top = shore(x);
+          return Math.min(y, top - Math.min((Math.max(0.02, r * 0.6) * Math.min(w, h)) / h, top * 0.75));
+        };
+        const r4 = (v) => Math.round(v * 1e4) / 1e4,
+          snap = () => JSON.stringify(S.regions);
+        const remember = (before) => {
+          if (before === snap()) return;
+          past.push(before);
+          if (past.length > 100) past.shift();
+          future.length = 0;
+        };
+        const regionsChanged = () => {
+          push({ regions: S.regions });
+          draw();
+          lists();
+          paintEdit();
+        };
+        const step = (from, to) => {
+          if (!from.length) return;
+          to.push(snap());
+          S.regions = JSON.parse(from.pop());
+          picked = null;
+          $('#feather').value = S.regions.feather;
+          regionsChanged();
+          syncSliders();
+        };
+        const box = () => {
+          const b = stage.getBoundingClientRect();
+          return { x: b.left, y: b.top, w: b.width, h: b.height, k: b.width / stage.clientWidth };
+        };
+        const at = (e) => {
+          const b = box();
+          return [Math.min(1, Math.max(0, (e.clientX - b.x) / b.w)), Math.min(1, Math.max(0, (e.clientY - b.y) / b.h))];
+        };
+        const pts = (s) =>
+          s.points || [
+            [s.x, s.y],
+            [s.x + s.w, s.y],
+            [s.x + s.w, s.y + s.h],
+            [s.x, s.y + s.h]
+          ];
+        const el = (n, a, p) => {
+          const e = document.createElementNS('http://www.w3.org/2000/svg', n);
+          for (const k in a) e.setAttribute(k, a[k]);
+          (p || layer).appendChild(e);
+          return e;
+        };
+
+        function draw() {
+          const w = stage.clientWidth,
+            h = stage.clientHeight,
+            short = Math.min(w, h),
+            editing = body.classList.contains('regions'),
+            k = editing ? 1 / box().k : 1;
+          svg.setAttribute('viewBox', '0 0 ' + w + ' ' + h);
+          layer.textContent = '';
+          if (editing && sky && S.mode === 'background' && (tool === 'target' || (picked && picked.kind === 'targets')))
+            el('polyline', { points: sky.map((p) => p[0] * w + ',' + p[1] * h).join(' '), class: 'shore' });
+          const chosen = (kind, i) => picked && picked.kind === kind && picked.i === i;
+          for (const kind of ['allow', 'exclude'])
+            S.regions[kind].forEach((s, i) =>
+              el('polygon', {
+                points: pts(s)
+                  .map((p) => p[0] * w + ',' + p[1] * h)
+                  .join(' '),
+                class: 'shape ' + kind + (chosen(kind, i) ? ' sel' : ''),
+                'data-kind': kind,
+                'data-i': i
+              })
+            );
+          S.regions.targets.forEach((s, i) => {
+            const x = s.x * w,
+              y = aloft(s.x, s.y, s.r) * h,
+              r = s.r * short,
+              id = { 'data-kind': 'targets', 'data-i': i };
+            el('circle', { cx: x, cy: y, r, class: 'shape target' + (chosen('targets', i) ? ' sel' : '') });
+            el('circle', { cx: x, cy: y, r: 3.2 * k, class: 'dot' });
+            if (editing) {
+              el('circle', Object.assign({ cx: x, cy: y, r, class: 'ring', 'stroke-width': 16 * k, 'data-r': 1 }, id));
+              el('circle', Object.assign({ cx: x, cy: y, r: 15 * k, class: 'hit', style: 'cursor:move' }, id));
+              el('circle', { cx: x + r, cy: y, r: 4.6 * k, class: 'h target-c' });
+            }
+            el('text', { x: x + 9 * k, y: y - 8 * k, style: 'font-size:' + 12 * k + 'px' }).textContent = i + 1;
+          });
+          if (editing && picked && picked.kind !== 'targets' && S.regions[picked.kind][picked.i]) {
+            // corners, and midpoints that become corners
+            const kind = picked.kind,
+              s = S.regions[kind][picked.i],
+              q = pts(s),
+              id = { 'data-kind': kind, 'data-i': picked.i };
+            if (s.points)
+              q.forEach((p, n) => {
+                const m = q[(n + 1) % q.length],
+                  x = ((p[0] + m[0]) / 2) * w,
+                  y = ((p[1] + m[1]) / 2) * h;
+                if (Math.hypot((p[0] - m[0]) * w, (p[1] - m[1]) * h) > 46 * k) {
+                  el('circle', { cx: x, cy: y, r: 2.6 * k, class: 'h ' + kind + '-c', opacity: 0.6 });
+                  el(
+                    'circle',
+                    Object.assign({ cx: x, cy: y, r: 11 * k, class: 'hit', 'data-mid': n, style: 'cursor:copy' }, id)
+                  );
+                }
+              });
+            q.forEach((p, n) => {
+              el('circle', { cx: p[0] * w, cy: p[1] * h, r: 4.6 * k, class: 'h ' + kind + '-c' });
+              el(
+                'circle',
+                Object.assign({ cx: p[0] * w, cy: p[1] * h, r: 13 * k, class: 'hit', 'data-v': n, style: 'cursor:grab' }, id)
+              );
+            });
+          }
+          if (draft) {
+            const kind = draft.kind;
+            if (draft.points) {
+              const q = draft.points.concat(draft.now ? [draft.now] : []);
+              el('polyline', {
+                points: q.map((p) => p[0] * w + ',' + p[1] * h).join(' '),
+                class: 'shape ' + kind,
+                style: 'fill:none'
+              });
+              draft.points.forEach((p, n) =>
+                el('circle', { cx: p[0] * w, cy: p[1] * h, r: (n ? 3.4 : 5.6) * k, class: 'h ' + kind + '-c' })
+              );
+            } else {
+              const [a, b] = [draft.a, draft.b];
+              el('rect', {
+                x: Math.min(a[0], b[0]) * w,
+                y: Math.min(a[1], b[1]) * h,
+                width: Math.abs(a[0] - b[0]) * w,
+                height: Math.abs(a[1] - b[1]) * h,
+                class: 'shape ' + kind
+              });
+            }
+          }
+        }
+        function closePoly() {
+          if (!draft || !draft.points) return;
+          const q = draft.points;
+          if (q.length >= 3) {
+            const b = snap();
+            S.regions[draft.kind].push({ type: 'polygon', points: q.map((p) => p.map(r4)) });
+            picked = { kind: draft.kind, i: S.regions[draft.kind].length - 1 };
+            remember(b);
+          }
+          draft = null;
+          tool = null;
+          regionsChanged();
+          paint();
+        }
+        svg.addEventListener('pointerdown', (e) => {
+          if (e.button || !body.classList.contains('regions')) return;
+          e.preventDefault();
+          const p = at(e),
+            d = e.target.dataset;
+          svg.setPointerCapture(e.pointerId);
+          if (tool && tool.endsWith('poly')) {
+            const kind = tool.split('-')[0];
+            if (!draft) draft = { kind, points: [p] };
+            else {
+              const b = box(),
+                f = draft.points[0];
+              if (draft.points.length > 2 && Math.hypot((p[0] - f[0]) * b.w, (p[1] - f[1]) * b.h) < 13) return closePoly();
+              draft.points.push(p);
+            }
+            return draw();
+          }
+          if (tool && tool.endsWith('rect')) {
+            draft = { kind: tool.split('-')[0], a: p, b: p };
+            grab = { rect: true };
+            return;
+          }
+          const before = snap();
+          if (tool === 'target') {
+            S.regions.targets.push({ x: r4(p[0]), y: r4(aloft(p[0], p[1], 0.18)), r: 0.18 });
+            picked = { kind: 'targets', i: S.regions.targets.length - 1 };
+            grab = { kind: 'targets', i: picked.i, r: true, fresh: true, from: p, before };
+            return regionsChanged();
+          }
+          if (d.kind) {
+            const i = +d.i;
+            picked = { kind: d.kind, i };
+            if (d.mid !== undefined) {
+              const s = S.regions[d.kind][i],
+                n = +d.mid;
+              s.points.splice(n + 1, 0, p.map(r4));
+              grab = { kind: d.kind, i, v: n + 1, before };
+            } else
+              grab = {
+                kind: d.kind,
+                i,
+                r: d.r,
+                v: d.v === undefined ? undefined : +d.v,
+                from: p,
+                was: JSON.parse(JSON.stringify(S.regions[d.kind][i])),
+                before
+              };
+            if (d.kind === 'targets') grab.was.y = aloft(grab.was.x, grab.was.y, grab.was.r);
+          } else picked = null;
+          draw();
+          lists();
+        });
+        svg.addEventListener('pointermove', (e) => {
+          const p = at(e);
+          if (draft && draft.points) {
+            draft.now = p;
+            return draw();
+          }
+          if (!grab) return;
+          if (grab.rect) {
+            draft.b = p;
+            return draw();
+          }
+          const b = box(),
+            s = S.regions[grab.kind][grab.i];
+          if (!s) return;
+          if (grab.r) {
+            const r = Math.hypot((p[0] - s.x) * b.w, (p[1] - s.y) * b.h) / Math.min(b.w, b.h);
+            if (!grab.fresh || r > 0.03) s.r = r4(Math.min(0.6, Math.max(0.03, r)));
+            s.y = r4(aloft(s.x, grab.fresh ? grab.from[1] : grab.was.y, s.r));
+          } else if (grab.v !== undefined) {
+            if (s.points) s.points[grab.v] = p.map(r4);
+            else {
+              const q = pts(grab.was),
+                o = q[(grab.v + 2) % 4];
+              s.x = r4(Math.min(o[0], p[0]));
+              s.y = r4(Math.min(o[1], p[1]));
+              s.w = r4(Math.abs(o[0] - p[0]));
+              s.h = r4(Math.abs(o[1] - p[1]));
+            }
+          } else {
+            const dx = p[0] - grab.from[0],
+              dy = p[1] - grab.from[1],
+              w = grab.was;
+            if (w.points) s.points = w.points.map((q) => [r4(q[0] + dx), r4(q[1] + dy)]);
+            else {
+              s.x = r4(w.x + dx);
+              s.y = r4(grab.kind === 'targets' ? aloft(s.x, w.y + dy, s.r) : w.y + dy);
+            }
+          }
+          regionsChanged();
+        });
+        const drop = () => {
+          if (!grab) return;
+          const g = grab;
+          grab = null;
+          if (g.rect) {
+            const { a, b, kind } = draft,
+              w = Math.abs(a[0] - b[0]),
+              h = Math.abs(a[1] - b[1]);
+            draft = null;
+            if (w > 0.012 && h > 0.012) {
+              const before = snap();
+              S.regions[kind].push({
+                type: 'rect',
+                x: r4(Math.min(a[0], b[0])),
+                y: r4(Math.min(a[1], b[1])),
+                w: r4(w),
+                h: r4(h)
+              });
+              picked = { kind, i: S.regions[kind].length - 1 };
+              remember(before);
+              tool = null;
+            }
+            regionsChanged();
+            return paint();
+          }
+          remember(g.before);
+          paintEdit();
+        };
+        svg.addEventListener('pointerup', drop);
+        svg.addEventListener('pointercancel', drop);
+        svg.addEventListener('dblclick', () => {
+          if (draft && draft.points) {
+            draft.points.pop();
+            closePoly();
+          }
+        });
+        const removeAt = (kind, i) => {
+          const b = snap();
+          S.regions[kind].splice(i, 1);
+          picked = null;
+          remember(b);
+          regionsChanged();
+        };
+
+        function lists() {
+          const n = (v) => v.toFixed(2);
+          for (const kind of ['targets', 'allow', 'exclude']) {
+            const ul = $('#l-' + kind);
+            ul.textContent = '';
+            S.regions[kind].forEach((s, i) => {
+              const li = document.createElement('li'),
+                on = picked && picked.kind === kind && picked.i === i;
+              li.className = on ? 'on' : '';
+              const label = document.createElement('span'),
+                side = document.createElement('span');
+              label.textContent =
+                kind === 'targets'
+                  ? i + 1 + '    ' + n(s.x) + ', ' + n(s.y) + '    r ' + n(s.r)
+                  : s.points
+                    ? t('poly') + '   ' + s.points.length + ' ' + t('points')
+                    : t('rect') + '   ' + n(s.w) + ' × ' + n(s.h);
+              const btn = (k, f) => {
+                const b = document.createElement('button');
+                b.textContent = t(k);
+                b.onclick = (e) => {
+                  e.stopPropagation();
+                  f();
+                };
+                side.append(b);
+              };
+              if (kind === 'targets') btn('test', () => launch('single', { point: [s.x, s.y], radius: s.r }));
+              btn('del', () => removeAt(kind, i));
+              li.append(label, side);
+              li.onclick = () => {
+                picked = { kind, i };
+                draw();
+                lists();
+              };
+              ul.append(li);
+            });
+          }
+        }
+
+        /* ------------------------------------------------------------------ config in and out */
+        const jsonBox = $('#json'),
+          note = (msg, bad) => {
+            const n = $('#note');
+            n.textContent = msg;
+            n.classList.toggle('bad', !!bad);
+          };
+        function writeJson(force) {
+          if (!force && document.activeElement === jsonBox) return;
+          const o = config();
+          jsonBox.value = JSON.stringify(o, null, 2).replace(/\[\s+(-?[\d.]+),\s+(-?[\d.]+)\s+\]/g, '[$1, $2]');
+          $('#b-apply').disabled = true;
+        }
+        function load(text) {
+          let o;
+          try {
+            o = JSON.parse(text);
+          } catch (e) {
+            note(t('bad') + e.message, true);
+            return false;
+          }
+          if (o && (o.targets || o.allow || o.exclude) && !o.regions) o = { regions: o }; // a bare regions object is fine too
+          const known = Object.keys(FRESH());
+          if (!o || typeof o !== 'object' || !known.some((k) => k in o)) {
+            note(t('shape'), true);
+            return false;
+          }
+          const b = snap(),
+            base = config();
+          for (const k of known)
+            if (k in o)
+              base[k] =
+                o[k] && typeof o[k] === 'object' && !Array.isArray(o[k]) && k !== 'palette'
+                  ? Object.assign({}, base[k], o[k])
+                  : o[k];
+          for (const k of ['targets', 'allow', 'exclude']) if (!Array.isArray(base.regions[k])) base.regions[k] = [];
+          base.regions.targets = base.regions.targets.map((v) => (Array.isArray(v) ? { x: v[0], y: v[1], r: v[2] || 0.2 } : v));
+          for (const k of ['allow', 'exclude'])
+            base.regions[k] = base.regions[k].map((v) =>
+              Array.isArray(v)
+                ? Array.isArray(v[0])
+                  ? { type: 'polygon', points: v }
+                  : { type: 'rect', x: v[0], y: v[1], w: v[2], h: v[3] }
+                : v
+            );
+          const again = base.seed !== S.seed;
+          Object.assign(S, base);
+          remember(b);
+          picked = null;
+          const all = config();
+          if (!again) delete all.seed;
+          fx.setOptions(all);
+          drawBackdrop();
+          everything();
+          note(t('applied'));
+          return true;
+        }
+        jsonBox.addEventListener('input', () => {
+          $('#b-apply').disabled = false;
+          note('');
+        });
+        $('#b-apply').onclick = () => {
+          if (load(jsonBox.value)) writeJson(true);
+        };
+        $('#b-copy').onclick = async () => {
+          writeJson(true);
+          try {
+            await navigator.clipboard.writeText(jsonBox.value);
+            note(t('copied'));
+          } catch (e) {
+            jsonBox.focus();
+            jsonBox.select();
+            let ok = false;
+            try {
+              ok = document.execCommand('copy');
+            } catch (x) {
+              /* blocked */
+            }
+            note(ok ? t('copied') : t('nocopy'), !ok);
+          }
+        };
+        $('#b-export').onclick = () => {
+          writeJson(true);
+          const a = document.createElement('a'),
+            url = URL.createObjectURL(new Blob([jsonBox.value + '\n'], { type: 'application/json' }));
+          a.href = url;
+          a.download = 'atmosphere-config.json';
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(url), 4000);
+          note(t('exported'));
+        };
+        $('#b-import').onclick = () => $('#file').click();
+        $('#file').onchange = (e) => {
+          const f = e.target.files[0];
+          if (!f) return;
+          const r = new FileReader();
+          r.onload = () => {
+            load(String(r.result));
+            e.target.value = '';
+          };
+          r.readAsText(f);
+        };
+        $('#b-sample').onclick = () => {
+          const b = snap();
+          S.regions = {
+            targets: [
+              { x: 0.36, y: 0.33, r: 0.27 },
+              { x: 0.7, y: 0.3, r: 0.24 }
+            ],
+            allow: [{ type: 'rect', x: 0.03, y: 0.03, w: 0.94, h: 0.83 }],
+            exclude: SHAPES.map((s) => ({ type: 'polygon', points: s.points })),
+            feather: 0
+          };
+          remember(b);
+          back = 'blocks';
+          if (S.mode !== 'overlay') overlay(true);
+          else drawBackdrop();
+          syncSliders();
+          regionsChanged();
+          paint();
+          launch('double');
+        };
+        $('#b-undo').onclick = () => step(past, future);
+        $('#b-redo').onclick = () => step(future, past);
+        $('#b-clear').onclick = () => {
+          const b = snap();
+          S.regions = Object.assign(S.regions, { targets: [], allow: [], exclude: [] });
+          picked = null;
+          remember(b);
+          regionsChanged();
+        };
+        $('#b-lines').onclick = () => {
+          body.classList.toggle('outlines');
+          paintEdit();
+        };
+        $('#feather').addEventListener('input', (e) => {
+          S.regions.feather = +e.target.value;
+          syncSliders();
+          push({ regions: S.regions });
+        });
+        let featherWas = null;
+        $('#feather').addEventListener('pointerdown', () => {
+          featherWas = snap();
+        });
+        $('#feather').addEventListener('change', () => {
+          if (featherWas) remember(featherWas);
+          featherWas = null;
+          paintEdit();
+        });
+
+        /* ------------------------------------------------------------------ building the controls */
+        const SLIDERS = [
+          ['density', 0, 2, 0.05],
+          ['brightness', 0, 2, 0.05],
+          ['speed', 0, 3, 0.05],
+          ['wind', -1, 1, 0.05],
+          ['time', 0, 1.5, 0.05]
+        ];
+        const pct = (v) => Math.round(v * 100) + '%',
+          shown = {
+            wind: (v) => (Math.abs(v) < 0.005 ? '0' : (v > 0 ? '→ ' : '← ') + Math.abs(v).toFixed(2)),
+            time: (v) => v.toFixed(2) + '×',
+            speed: (v) => v.toFixed(2) + '×'
+          };
+        for (const [k, a, b, s] of SLIDERS) {
+          const row = document.createElement('div');
+          row.className = 'row';
+          row.innerHTML =
+            '<label for="s-' +
+            k +
+            '" data-t="' +
+            k +
+            '"></label><output id="o-' +
+            k +
+            '"></output><input type="range" id="s-' +
+            k +
+            '" min="' +
+            a +
+            '" max="' +
+            b +
+            '" step="' +
+            s +
+            '"' +
+            (a < 0 ? ' class="mid"' : '') +
+            '>';
+          $('input', row).addEventListener('input', (e) => {
+            const v = +e.target.value;
+            if (k === 'time') {
+              time = v;
+              fx.setTimeScale(v, 350);
+            } else {
+              S[k] = v;
+              push({ [k]: v });
+            }
+            syncSliders();
+          });
+          $('input', row).addEventListener('dblclick', () => {
+            const v = k === 'time' ? 1 : FRESH()[k];
+            $('#s-' + k).value = v;
+            $('#s-' + k).dispatchEvent(new Event('input'));
+          });
+          $('#sliders').append(row);
+        }
+        function syncSliders() {
+          const set = (id, v, text) => {
+            const i = $(id);
+            if (+i.value !== v) i.value = v;
+            i.style.setProperty('--p', (((v - i.min) / (i.max - i.min)) * 100).toFixed(2) + '%');
+            $(id.replace('#s-', '#o-').replace('#feather', '#o-feather')).textContent = text;
+          };
+          for (const [k] of SLIDERS) {
+            const v = k === 'time' ? time : S[k];
+            set('#s-' + k, v, (shown[k] || pct)(v));
+          }
+          set('#feather', S.regions.feather, (S.regions.feather * 100).toFixed(1) + '%');
+        }
+        const GRAD = {
+          champagne: ['#fff3dc', '#eac07a', '#a8502a'],
+          honey: ['#fff0cf', '#efab49', '#a3431c'],
+          rose: ['#fff0ea', '#eea197', '#8f3f3c'],
+          silver: ['#ffffff', '#c3cde8', '#7d6d74']
+        };
+        const group = (id, list, cur, pick, label) => {
+          const g = $(id);
+          g.textContent = '';
+          for (const v of list) {
+            const b = document.createElement('button');
+            b.textContent = label ? label(v) : t(v);
+            b.setAttribute('aria-pressed', String(cur(v)));
+            b.onclick = () => pick(v);
+            g.append(b);
+          }
+        };
+
+        function paint() {
+          document.documentElement.lang = t('lang');
+          $$('[data-t]').forEach((e) => {
+            e.textContent = t(e.dataset.t);
+          });
+          group('#scenes', ['quiet', 'window', 'panorama', 'still', 'finale'], (v) => S.preset === v, scene);
+          $$('#scenes button').forEach((b) => {
+            b.className = 'scene';
+          });
+          $$('.fire').forEach((b) => {
+            $('span', b).textContent = t(b.dataset.fire === 'finale' ? 'grand' : b.dataset.fire);
+          });
+          const name = (id, k) => {
+            const b = $(id);
+            b.title = t(k);
+            b.setAttribute('aria-label', t(k));
+          };
+          name('#b-play', playing ? 'pause' : 'play');
+          $('.i-pause').toggleAttribute('hidden', !playing);
+          $('.i-play').toggleAttribute('hidden', playing);
+          $('.i-pause').style.display = playing ? '' : 'none';
+          $('.i-play').style.display = playing ? 'none' : 'inline';
+          name('#b-replay', 'replay');
+          name('#b-overlay', 'overlay');
+          name('#b-tune', 'tune');
+          name('#b-regions', 'regions');
+          name('#b-full', 'full');
+          name('#b-hide', 'hide');
+          name('#handle', 'showui');
+          $$('[data-close]').forEach((b) => {
+            b.title = t('close');
+            b.setAttribute('aria-label', t('close'));
+          });
+          $('#b-overlay').setAttribute('aria-pressed', String(S.mode === 'overlay'));
+          $('#b-tune').setAttribute('aria-expanded', String(body.dataset.panel === 'tune'));
+          $('#b-regions').setAttribute('aria-expanded', String(body.dataset.panel === 'regions'));
+          $('#backs').hidden = S.mode !== 'overlay';
+          group(
+            '#backs',
+            ['scenery', 'solid', 'checker', 'blocks'],
+            (v) => back === v,
+            (v) => {
+              back = v;
+              drawBackdrop();
+              paint();
+            }
+          );
+          if (back === 'solid' && S.mode === 'overlay') {
+            const l = document.createElement('label');
+            l.className = 'sw';
+            l.style.setProperty('--g', solid);
+            l.title = t('colour');
+            const i = document.createElement('input');
+            i.type = 'color';
+            i.value = solid;
+            i.setAttribute('aria-label', t('colour'));
+            i.oninput = () => {
+              solid = i.value;
+              l.style.setProperty('--g', solid);
+              drawBackdrop();
+            };
+            l.append(i);
+            $('#backs').append(l);
+          }
+          group(
+            '#effects',
+            ['snow', 'stars', 'stardust', 'fireworks'],
+            (v) => S.effects[v],
+            (v) => {
+              S.effects[v] = !S.effects[v];
+              push({ effects: S.effects });
+              paint();
+            }
+          );
+          group(
+            '#pane',
+            ['auto', 'on', 'off'],
+            (v) => ({ auto: 'auto', on: true, off: false })[v] === S.window.enabled,
+            (v) => {
+              S.window.enabled = { auto: 'auto', on: true, off: false }[v];
+              push({ window: S.window });
+              paint();
+            }
+          );
+          group(
+            '#aspect',
+            ['fill', '16:9', '21:9', '4:3', '9:16'],
+            (v) => ratio === v,
+            (v) => {
+              ratio = v;
+              fit();
+              drawBackdrop();
+              draw();
+              paint();
+            },
+            (v) => (v === 'fill' ? t('fill') : v)
+          );
+          group(
+            '#motion',
+            ['system', 'yes', 'no'],
+            (v) => ({ system: 'auto', yes: true, no: false })[v] === S.reducedMotion,
+            (v) => {
+              S.reducedMotion = { system: 'auto', yes: true, no: false }[v];
+              push({ reducedMotion: S.reducedMotion });
+              paint();
+            }
+          );
+          const pal = $('#palettes');
+          pal.textContent = '';
+          const custom = typeof S.palette === 'object' ? S.palette.main : null;
+          for (const k in GRAD) {
+            const b = document.createElement('button');
+            b.className = 'sw';
+            b.title = t(k);
+            b.setAttribute('aria-label', t(k));
+            b.setAttribute('aria-pressed', String(S.palette === k));
+            b.style.setProperty(
+              '--g',
+              'radial-gradient(circle at 50% 38%,' + GRAD[k][0] + ' 8%,' + GRAD[k][1] + ' 46%,' + GRAD[k][2] + ')'
+            );
+            b.onclick = () => {
+              S.palette = k;
+              push({ palette: k });
+              paint();
+            };
+            pal.append(b);
+          }
+          {
+            const l = document.createElement('label');
+            l.className = 'sw';
+            l.title = t('custom');
+            l.setAttribute('aria-pressed', String(!!custom));
+            l.style.setProperty(
+              '--g',
+              custom
+                ? 'radial-gradient(circle at 50% 38%,#fff 6%,' + custom + ' 50%,#3a1a12)'
+                : 'conic-gradient(#e9b776,#e79a93,#b9a2dc,#93b8e6,#a9cdb2,#e9b776)'
+            );
+            const i = document.createElement('input');
+            i.type = 'color';
+            i.value = custom || '#9db8ff';
+            i.setAttribute('aria-label', t('custom'));
+            i.oninput = () => {
+              S.palette = { main: i.value, accents: [i.value, 'silver'] };
+              push({ palette: S.palette });
+            };
+            i.onchange = paint;
+            l.append(i);
+            pal.append(l);
+          }
+          if (document.activeElement !== $('#seed')) $('#seed').value = S.seed;
+          $('#b-lang').textContent = t('other');
+          $('#keys').innerHTML = [
+            [t('space'), 'kSpace'],
+            ['1 – 5', 'kNum'],
+            ['Q W E', 'kFire'],
+            ['R', 'kR'],
+            ['H', 'kH'],
+            ['F', 'kF']
+          ]
+            .map((k) => '<dt>' + k[0] + '</dt><dd>' + t(k[1]) + '</dd>')
+            .join('');
+          $('#hint').textContent = t('hint');
+          if ($('#walk span').dataset.act) $('#walk span').textContent = show ? t('acts')[$('#walk span').dataset.act] : '';
+          paintEdit();
+        }
+        function paintEdit() {
+          body.classList.toggle('drawing', !!tool);
+          $$('[data-draw]').forEach((b) => {
+            const k = b.dataset.draw;
+            b.setAttribute('aria-pressed', String(tool === k));
+            const l = k === 'target' ? t('add') : t(k.split('-')[0]) + ' ' + t(k.endsWith('rect') ? 'rect' : 'poly');
+            b.title = l;
+            b.setAttribute('aria-label', l);
+          });
+          $('#tip').textContent = t(
+            !tool ? 'tipIdle' : tool === 'target' ? 'tipTarget' : tool.endsWith('rect') ? 'tipRect' : 'tipPoly'
+          );
+          $('#b-undo').disabled = !past.length;
+          $('#b-redo').disabled = !future.length;
+          $('#b-clear').disabled = !(S.regions.targets.length + S.regions.allow.length + S.regions.exclude.length);
+          $('#b-lines').textContent = t(body.classList.contains('outlines') ? 'lines' : 'nolines');
+        }
+        const everything = () => {
+          paint();
+          syncSliders();
+          lists();
+          draw();
+          writeJson(true);
+        };
+
+        /* ------------------------------------------------------------------ wiring */
+        $$('[data-fire]').forEach((b) => {
+          b.onclick = () => launch(b.dataset.fire);
+        });
+        $$('[data-draw]').forEach((b) => {
+          b.onclick = () => {
+            tool = tool === b.dataset.draw ? null : b.dataset.draw;
+            draft = null;
+            picked = null;
+            draw();
+            lists();
+            paintEdit();
+          };
+        });
+        $$('[data-close]').forEach((b) => {
+          b.onclick = () => drawer(body.dataset.panel);
+        });
+        $('#b-play').onclick = () => toggle();
+        $('#b-overlay').onclick = () => overlay(S.mode !== 'overlay');
+        $('#b-tune').onclick = () => drawer('tune');
+        $('#b-regions').onclick = () => drawer('regions');
+        $('#b-full').onclick = full;
+        $('#b-hide').onclick = () => bare(true);
+        $('#handle').onclick = () => bare(false);
+        const replay = () => {
+          clearTimeout(stillTimer);
+          busyUntil = 0;
+          show = null;
+          $('#walk').classList.remove('on');
+          fx.setOptions({ seed: S.seed });
+          if (time !== 1) fx.setTimeScale(time, 0);
+          if (!playing) toggle(true);
+        };
+        $('#b-replay').onclick = replay;
+        const reseed = (v) => {
+          const n = String(v).trim();
+          S.seed = n !== '' && isFinite(n) ? +n : n || 42;
+          push({ seed: S.seed });
+          paint();
+        };
+        $('#seed').onchange = (e) => reseed(e.target.value);
+        $('#b-seed').onclick = () => reseed(1 + Math.floor(Math.random() * 99999));
+        $('#b-lang').onclick = () => {
+          lang = lang === 'zh' ? 'en' : 'zh';
+          everything();
+        };
+        document.addEventListener('click', (e) => {
+          const b = e.detail && e.target.closest && e.target.closest('button');
+          if (b) b.blur();
+        });
+        let deck = [];
+        const pick = () => {
+          if (!deck.length)
+            deck = ['willow', 'heart', 'crossette', 'brocade', 'saturn', 'willow', 'thousand', 'palm', 'horsetail']
+              .map((v) => [Math.random(), v])
+              .sort((a, b) => a[0] - b[0])
+              .map((v) => v[1]);
+          return deck.pop();
+        }; // a different flower for each click
+        /* the sky is where fireworks live: over land the pointer stays plain and a click does nothing */
+        const open = (p) => p[1] < shore(p[0]);
+        host.addEventListener(
+          'pointermove',
+          (e) => {
+            stage.classList.toggle('sky', S.effects.fireworks && open(at(e)));
+          },
+          { passive: true }
+        );
+        host.addEventListener('click', (e) => {
+          const p = at(e);
+          if (!body.classList.contains('regions') && S.effects.fireworks && open(p))
+            launch('single', { point: p, riseMs: 700, variety: pick() });
+        });
+        addEventListener('keydown', (e) => {
+          if (e.ctrlKey || e.metaKey) {
+            if (e.key.toLowerCase() === 'z' && body.classList.contains('regions') && !/TEXTAREA|INPUT/.test(e.target.tagName)) {
+              e.preventDefault();
+              e.shiftKey ? step(future, past) : step(past, future);
+            }
+            return;
+          }
+          if (/TEXTAREA/.test(e.target.tagName) || (e.target.tagName === 'INPUT' && e.target.type !== 'range')) return;
+          const k = e.key.toLowerCase();
+          if (draft && draft.points) {
+            if (k === 'enter') {
+              e.preventDefault();
+              return closePoly();
+            }
+            if (k === 'escape') {
+              draft = null;
+              tool = null;
+              draw();
+              return paintEdit();
+            }
+            if (k === 'backspace') {
+              draft.points.pop();
+              if (!draft.points.length) draft = null;
+              return draw();
+            }
+          }
+          if (k === 'escape') {
+            if (tool) {
+              tool = null;
+              return paintEdit();
+            }
+            if (body.dataset.panel) return drawer(body.dataset.panel);
+            return;
+          }
+          if ((k === 'delete' || k === 'backspace') && picked && body.classList.contains('regions'))
+            return removeAt(picked.kind, picked.i);
+          if (k === ' ' && e.target.tagName !== 'BUTTON') {
+            e.preventDefault();
+            return toggle();
+          }
+          const n = '12345'.indexOf(k);
+          if (n >= 0) return scene(['quiet', 'window', 'panorama', 'still', 'finale'][n]);
+          const f = { q: 'single', w: 'double', e: 'finale' }[k];
+          if (f) return launch(f);
+          if (k === 'h') bare(!body.classList.contains('bare'));
+          else if (k === 'f') full();
+          else if (k === 'r') replay();
+        });
+
+        /* frames per second, measured by the page itself */
+        let frames = 0,
+          since = performance.now(),
+          last = since;
+        (function count(now) {
+          frames++;
+          if (show) {
+            if (playing && S.preset !== 'still' && !document.hidden) show.t += Math.min(100, now - last) * S.speed * time;
+            $('#walk').style.setProperty('--at', Math.min(100, (show.t / show.ms) * 100).toFixed(2) + '%');
+          }
+          last = now;
+          if (now - since > 1000) {
+            $('#fps').textContent = Math.round((frames * 1000) / (now - since)) + ' fps';
+            frames = 0;
+            since = now;
+          }
+          requestAnimationFrame(count);
+        })(since);
+
+        body.classList.add('outlines');
+        fit();
+        start();
+        everything();
+        setTimeout(() => $('#hint').classList.remove('gone'), 2600);
+        setTimeout(() => $('#hint').classList.add('gone'), 11000);
+      })();
+    </script>
+  </body>
+</html>
